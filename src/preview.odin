@@ -400,12 +400,31 @@ player_source :: proc() -> (pc: int, t: f32) {
 	return -1, 0
 }
 
-// salva o frame atual do player em `out` — COM as edições aplicadas. Antes isto
-// redecodificava a FONTE no tempo t (`ffmpeg -ss`), então saía o vídeo ORIGINAL: sem
-// recorte, transform, opacidade, cor/efeitos, texto, transição nem as outras trilhas.
-// Agora compõe o MESMO `composite_video` do preview num RenderTexture do tamanho do
-// projeto (padrão de render_text_png). Custo: a imagem vem da textura de PREVIEW
-// (DEC_W×DEC_H), não da fonte em resolução cheia — o mesmo teto que o preview já tem.
+// Captura usa frames originais por segmento, sem alterar o cache do player.
+shot_full_res: bool
+shot_failed: bool
+shot_textures: [MAX_SEGS]rl.Texture2D
+shot_attempted: [MAX_SEGS]bool
+
+screenshot_load_frame :: proc(c: ^Clip, t: f32) -> rl.Image {
+    args := make([dynamic]string, 0, 32, context.temp_allocator)
+    append(&args, "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error")
+    if !c.is_img {
+        end := c.v_dur > 0 ? c.v_dur : c.dur
+        last := max(f32(0), end - 1/max(f32(1), cfps_of(c)))
+        append(&args, "-ss", fmt.tprintf("%.6f", clamp(t, 0, last)))
+    }
+    append(&args, "-i", c.path, "-map", "0:v:0", "-frames:v", "1", "-an")
+    if c.vw > 0 && c.vh > 0 {
+        append(&args, "-vf", fmt.tprintf("scale=%d:%d,setsar=1", c.vw, c.vh))
+    }
+    append(&args, "-c:v", "png", "-f", "image2pipe", "pipe:1")
+    data, state, err := exec_capture(args[:])
+    if err != nil || !state.exited || state.exit_code != 0 || len(data) == 0 do return {}
+    return rl.LoadImageFromMemory(".png", raw_data(data), i32(len(data)))
+}
+
+// Mesmo compositor da pr?via, com texturas originais na resolu??o do projeto.
 take_screenshot :: proc(out: string) {
 	// prévia de origem (duplo-clique no bin): não há edição aplicada, então vale mais a
 	// resolução CHEIA da fonte — segue pelo ffmpeg.
@@ -432,6 +451,16 @@ take_screenshot :: proc(out: string) {
 		return
 	}
 	if pc, _ := player_source(); pc < 0 { set_toast("Nada no player para capturar"); return }
+    shot_full_res = true
+    shot_failed = false
+    defer {
+        shot_full_res = false
+        for i in 0 ..< MAX_SEGS {
+            if shot_textures[i].id != 0 do rl.UnloadTexture(shot_textures[i])
+            shot_textures[i] = {}
+            shot_attempted[i] = false
+        }
+    }
 	W, H := export_dims()
 	rt := rl.LoadRenderTexture(i32(W), i32(H))
 	if rt.texture.id == 0 { set_toast("Falha ao salvar screenshot"); return }
@@ -442,7 +471,7 @@ take_screenshot :: proc(out: string) {
 	img := rl.LoadImageFromTexture(rt.texture)
 	rl.ImageFlipVertical(&img)                     // RenderTexture vem espelhado no eixo Y
 	rl.ImageFormat(&img, .UNCOMPRESSED_R8G8B8)     // sem alfa: o JPG não a usa e o PNG fica menor
-	ok := any && rl.ExportImage(img, strings.clone_to_cstring(out, context.temp_allocator))
+	ok := any && !shot_failed && rl.ExportImage(img, strings.clone_to_cstring(out, context.temp_allocator))
 	rl.UnloadImage(img)
 	rl.UnloadRenderTexture(rt)
 	if ok {
@@ -949,12 +978,25 @@ draw_seg_composited :: proc(i: int, vt, opac_mul, fx, fy, fw, fh: f32, sel_box: 
 		}
 		return
 	}
-	ensure_tex(c)
+	if !shot_full_res do ensure_tex(c)
 	// vista duplicada (mesma fonte em trilha mais baixa): desenha a textura própria
 	// do seg; enquanto ela não tem frame, cai na textura da fonte (frame do outro seg)
 	tex := c.tex
 	tw_ := f32(cdw(c)); th_ := f32(cdh(c)) // dims da textura EM USO (src e UVs derivam daqui)
-	if seg_is_dup(i) && seg_dup[i].ok && seg_dup[i].src == sg.src do tex = seg_dup[i].tex
+    if shot_full_res {
+        if !shot_attempted[i] {
+            shot_attempted[i] = true
+            img := screenshot_load_frame(c, seg_local(i, vt))
+            if img.data != nil {
+                shot_textures[i] = rl.LoadTextureFromImage(img)
+                rl.UnloadImage(img)
+                if shot_textures[i].id != 0 do rl.SetTextureFilter(shot_textures[i], .BILINEAR)
+            }
+        }
+        tex = shot_textures[i]
+        if tex.id == 0 { shot_failed = true; return }
+        tw_ = f32(tex.width); th_ = f32(tex.height)
+    } else if seg_is_dup(i) && seg_dup[i].ok && seg_dup[i].src == sg.src do tex = seg_dup[i].tex
 	else if !c.tex_ok do return
 	else if c.streaming && c.thumbs_ready && c.nthumbs > 0 {
 		// seek/arrasto: se o frame nítido está longe e a miniatura está mais perto do
@@ -982,7 +1024,9 @@ draw_seg_composited :: proc(i: int, vt, opac_mul, fx, fy, fw, fh: f32, sel_box: 
 	// QUADRO da fonte = conteúdo real (sem o pillarbox do DEC): crop e fit passam a operar no
 	// aspecto verdadeiro, então 9:16 numa timeline 9:16 PREENCHE (antes o quadro 16:9 encolhia o vertical).
 	cr := dec_content_rect(c)
-	if tw_ != f32(cdw(c)) { // textura de miniatura: mesma geometria pillarbox, escala menor
+	if shot_full_res {
+        cr = {0, 0, tw_, th_}
+    } else if tw_ != f32(cdw(c)) { // textura de miniatura: mesma geometria pillarbox, escala menor
 		k := tw_ / f32(cdw(c))
 		cr = { cr.x*k, cr.y*k, cr.width*k, cr.height*k }
 	}
