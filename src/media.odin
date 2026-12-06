@@ -858,8 +858,7 @@ cap_apply_preset :: proc(c: ^Clip, p: CapPreset) {
 	dirty = true
 }
 
-// atualiza o conteúdo de um clipe de texto (marca o projeto como não salvo — o undo só
-// vê `segs`, então texto/estilo não são desfazíveis, mas precisam sujar p/ o "salvar?").
+// Atualiza o título ao vivo; o histórico agrupa a digitação até perder o foco.
 set_text_clip :: proc(c: ^Clip, s: string) {
 	if c.text == s do return
 	delete(c.text); c.text = strings.clone(s); dirty = true
@@ -2738,7 +2737,7 @@ remove_media :: proc(i: int) {
 	seek_global(st.playhead)
 	// remover mídia não é desfazível: além do baseline, LIMPA as pilhas — um Ctrl+Z
 	// depois daqui restauraria segmentos apontando pra mídia morta (tombstone)
-	undo_top = 0; redo_top = 0
+	history_clear()
 	history_baseline()
 	set_toast(rl.TextFormat("%s removido do editor", nm))
 }

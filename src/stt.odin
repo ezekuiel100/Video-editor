@@ -699,6 +699,7 @@ cue_edit_reset :: proc() {
 }
 
 cue_commit :: proc(cues: ^[dynamic]CapCue, owner: ^Clip) {
+	defer { if owner != nil do history_tick() }
 	if cue_edit < 0 { cue_focus = false; return }
 	i := cue_edit
 	s := strings.trim_space(string(tf_cue.buf[:tf_cue.len]))
@@ -718,6 +719,7 @@ cue_begin :: proc(cues: ^[dynamic]CapCue, owner: ^Clip, i: int) {
 	if i < 0 || i >= len(cues^) do return
 	if cue_edit == i { cue_focus = true; return }
 	if cue_edit >= 0 do cue_commit(cues, owner)
+	if owner != nil do history_tick()
 	if i >= len(cues^) do return
 	cue_edit = i
 	cue_focus = true
@@ -802,6 +804,7 @@ open_caps_editor :: proc() {
 	if selected < 0 || selected >= nsegs { set_toast("Selecione a faixa de legendas"); return }
 	c := seg_src(selected)
 	if !c.is_caps { set_toast("Selecione a faixa de legendas"); return }
+	txt_edit = false; history_tick()
 	st.playing = false
 	caps_edit_si = selected
 	caps_scroll = 0
@@ -821,6 +824,8 @@ caps_close :: proc() {
 
 caps_add_at_playhead :: proc() {
 	if caps_edit_si < 0 || caps_edit_si >= nsegs do return
+	cue_commit_active()
+	history_tick()
 	c := seg_src(caps_edit_si)
 	if !c.is_caps do return
 	sg := segs[caps_edit_si]

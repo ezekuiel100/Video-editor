@@ -19,6 +19,11 @@ t_feq :: proc(a, b: f32) -> bool { return abs(a - b) < 0.001 }
 
 // zera o estado global da timeline e cria 2 fontes falsas prontas (100s cada)
 t_reset :: proc() {
+	// Testes que capturam snapshots devem history_clear() no próprio cleanup.
+	undo_stack = {}; redo_stack = {}; committed = {}
+	undo_top = 0; redo_top = 0; committed_ok = false
+	txt_edit = false; cue_edit_reset(); modal = .None
+	ui_slider_active = -1; preview_nudging = false; crop_drag = -1; bin_drag = -1
 	nsegs = 0
 	for i in 0 ..< MAX_SEGS { segs[i] = Seg{}; seg_marked[i] = false }
 	nfx = 0; fx_sel = -1; fx_clear_marks()
@@ -73,7 +78,7 @@ undo_restaura_flags_de_trilha :: proc(t: ^testing.T) {
 	testing.expect(t, !track_muted[0] && !track_locked[1] && !track_hidden[2], "desfazer devolve as trilhas")
 	do_redo()
 	testing.expect(t, track_muted[0] && track_locked[1] && track_hidden[2], "refazer reaplica")
-	undo_top = 0; redo_top = 0; committed_ok = false // não vaza toast/histórico p/ o próximo teste
+	history_clear() // libera dados do histórico no mesmo alocador do teste
 }
 
 @(test)

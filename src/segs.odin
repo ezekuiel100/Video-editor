@@ -315,12 +315,13 @@ fx_sel:      int = -1 // clipe de efeito selecionado (-1 = nenhum)
 fxlib_drag:  int = -1 // índice em fx_lib sendo arrastado do painel p/ a timeline
 fx_marked:   [MAX_FX]bool // seleção múltipla (Ctrl/Shift+clique, marquee); mover/Delete em grupo
 
-// --- undo/redo: snapshot do documento (só os segmentos — Seg é struct puro, cópia
-// barata). Detecção AUTOMÁTICA: qualquer mudança em segs vira uma entrada quando a
+// --- undo/redo: segmentos por valor + cópias profundas dos dados de texto.
+// Detecção AUTOMÁTICA: qualquer mudança no documento vira uma entrada quando a
 // interação assenta (fora de arrasto/slider), sem instrumentar cada operação. ---
 // g_nv/g_na entram no snapshot: sem eles, desfazer podia devolver um segmento a uma
 // trilha removida (track_row negativo = desenhado sobre a régua e inalcançável)
 Snapshot :: struct {
+	texts: [dynamic]Text_History_State, // dono; mover entre pilhas, não duplicar ponteiros
 	segs: [MAX_SEGS]Seg, nsegs: int, fxsegs: [MAX_FX]FxSeg, nfx: int, nv, na: int,
 	// flags da TRILHA: sem elas, silenciar/bloquear/ocultar não desfaz e some ao reabrir
 	muted, locked, hidden: [MAXTRACKS]bool,
@@ -1904,25 +1905,45 @@ snap_now :: proc() -> Snapshot {
 	s: Snapshot
 	s.segs = segs; s.nsegs = nsegs; s.fxsegs = fxsegs; s.nfx = nfx; s.nv = g_nv; s.na = g_na
 	s.muted = track_muted; s.locked = track_locked; s.hidden = track_hidden
+	s.texts = text_history_capture()
 	return s
 }
 snap_apply :: proc(s: Snapshot) {
 	segs = s.segs; nsegs = s.nsegs; fxsegs = s.fxsegs; nfx = s.nfx; g_nv = s.nv; g_na = s.na
 	track_muted = s.muted; track_locked = s.locked; track_hidden = s.hidden
+	text_history_apply(s.texts[:])
 }
 snap_eq :: proc(s: Snapshot) -> bool {
 	if s.nsegs != nsegs || s.nfx != nfx || s.nv != g_nv || s.na != g_na do return false
 	for i in 0 ..< nsegs do if segs[i] != s.segs[i] do return false // Seg é comparável (sem ponteiros)
 	for i in 0 ..< nfx   do if fxsegs[i] != s.fxsegs[i] do return false
 	if s.muted != track_muted || s.locked != track_locked || s.hidden != track_hidden do return false
-	return true
+	return text_history_matches(s.texts[:])
 }
+snap_free :: proc(s: ^Snapshot) { text_history_free(&s.texts); s^ = {} }
+clear_history_stack :: proc(stack: ^[MAX_UNDO]Snapshot, top: ^int) {
+	for i in 0 ..< top^ do snap_free(&stack[i])
+	top^ = 0
+}
+history_clear :: proc() {
+	clear_history_stack(&undo_stack, &undo_top)
+	clear_history_stack(&redo_stack, &redo_top)
+	snap_free(&committed); committed_ok = false
+}
+// `s` é transferido: o chamador não pode liberar nem reutilizar seus textos.
 push_stack :: proc(stack: ^[MAX_UNDO]Snapshot, top: ^int, s: Snapshot) {
-	if top^ >= MAX_UNDO { for i in 0 ..< MAX_UNDO - 1 do stack[i] = stack[i + 1]; top^ = MAX_UNDO - 1 } // dropa o mais antigo
+	if top^ >= MAX_UNDO {
+		snap_free(&stack[0])
+		for i in 0 ..< MAX_UNDO - 1 do stack[i] = stack[i + 1]
+		stack[MAX_UNDO - 1] = {}; top^ = MAX_UNDO - 1
+	}
 	stack[top^] = s; top^ += 1
 }
-// redefine o baseline SEM criar entrada de undo (ex.: remover mídia — não é desfazível)
-history_baseline :: proc() { committed = snap_now(); committed_ok = true }
+// Redefine baseline sem criar entrada (ex.: abrir/remover mídia).
+history_baseline :: proc() {
+	snap_free(&committed)
+	committed = snap_now(); committed_ok = true
+}
 
 // há uma interação em curso cujo resultado ainda NÃO virou passo de undo? Enquanto for true
 // o histórico fica congelado: nem grava (senão um arrasto empilha um snapshot por frame e o
@@ -1932,6 +1953,7 @@ history_baseline :: proc() { committed = snap_now(); committed_ok = true }
 // condição espelha a de escrita do draw_crop_editor, então um crop_drag pendurado se resolve
 // no primeiro frame com o botão solto — nunca trava o histórico para sempre.
 edit_in_progress :: proc() -> bool {
+	if txt_edit || (modal == .Caps && cue_focus) do return true
 	if preview_nudging do return true
 	if st.drag != .None || ui_slider_active != -1 || player_seek_drag || bin_drag >= 0 do return true
 	return crop_drag >= 0 && rl.IsMouseButtonDown(.LEFT)
@@ -1941,8 +1963,9 @@ history_tick :: proc() {
 	if !committed_ok { history_baseline(); return }
 	if edit_in_progress() do return
 	if !snap_eq(committed) {
-		push_stack(&undo_stack, &undo_top, committed) // guarda o estado ANTERIOR
-		redo_top = 0                                   // nova edição invalida o redo
+		push_stack(&undo_stack, &undo_top, committed) // transfere ownership
+		committed = {}
+		clear_history_stack(&redo_stack, &redo_top)
 		committed = snap_now()
 		dirty = true                                   // edição não salva
 	}
@@ -1955,7 +1978,11 @@ restore_after :: proc() { // conserta índices e o preview após aplicar um snap
 	fx_clear_marks()
 	if fx_sel >= nfx do fx_sel = -1
 	drag_clip = -1; play_clip = -1; st.playing = false; st.drag = .None
-	committed = snap_now()
+	history_baseline()
+	txt_edit = false; cue_edit_reset()
+	if modal == .Caps && (caps_edit_si < 0 || caps_edit_si >= nsegs || !seg_src(caps_edit_si).is_caps) {
+		caps_edit_si = -1; modal = .None
+	}
 	dirty = true // desfazer/refazer também deixa o documento diferente do salvo
 	seek_global(clamp(st.playhead, 0, timeline_dur()))
 }
@@ -1964,20 +1991,26 @@ do_undo :: proc() {
 	// empilhado — o history_tick está congelado. Desfazer aqui mandava o estado do meio do
 	// arrasto p/ o redo e aplicava o passo ANTERIOR ao committed: a edição concluída sumia
 	// do undo e do redo. Ignora até a interação assentar.
+	history_finish_text_edit()
 	if edit_in_progress() do return
+	history_tick() // inclui mudanças do último draw ainda não assentadas
 	if undo_top == 0 { set_toast("Nada para desfazer"); return }
 	push_stack(&redo_stack, &redo_top, snap_now()) // estado atual vai p/ o redo
 	undo_top -= 1
 	snap_apply(undo_stack[undo_top])
+	snap_free(&undo_stack[undo_top])
 	restore_after()
 	set_toast("Desfazer")
 }
 do_redo :: proc() {
+	history_finish_text_edit()
 	if edit_in_progress() do return // idem do_undo
+	history_tick()
 	if redo_top == 0 { set_toast("Nada para refazer"); return }
 	push_stack(&undo_stack, &undo_top, snap_now())
 	redo_top -= 1
 	snap_apply(redo_stack[redo_top])
+	snap_free(&redo_stack[redo_top])
 	restore_after()
 	set_toast("Refazer")
 }

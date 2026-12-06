@@ -49,6 +49,7 @@ t_recovery_session :: proc(t: ^testing.T, f: ^Recovery_Test_Files) -> bool {
 // Não usa clip_close: mesmo um clipe sintético tentaria remover _full.ogg.
 // Estes testes só alocam texto/cues/nomes, sem recursos de mídia reais.
 t_recovery_free_clips :: proc() {
+	history_clear()
 	for i in 0 ..< nclips {
 		c := &clips[i]
 		caps_free(c)
@@ -64,7 +65,7 @@ t_recovery_cleanup :: proc(t: ^testing.T, f: ^Recovery_Test_Files) {
 	clear_proj_path()
 	if toast_msg != nil { delete(toast_msg); toast_msg = nil }
 	t_reset(); nclips = 0; dirty = false; modal = .None
-	undo_top = 0; redo_top = 0; committed_ok = false
+	history_clear()
 	for p in f.paths {
 		os.remove(p)
 		testing.expect(t, !os.exists(p), "remove somente arquivo próprio após fechar handles")

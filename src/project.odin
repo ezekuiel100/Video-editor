@@ -24,7 +24,7 @@ clear_project :: proc() {
 	for i in 0 ..< MAX_SEGS do spv_release(i) // libera os WAVs de velocidade
 	for i in 0 ..< MAX_SEGS do dup_release(i) // libera as texturas das vistas duplicadas
 	nclips = 0
-	undo_top = 0; redo_top = 0; committed_ok = false
+	history_clear()
 	st.playhead = 0
 	st.active_tab = 0 // Novo/Abrir volta pra aba Mídia (o clique em Arquivo→Abrir não pode deixar Efeitos)
 	magnetic = false
@@ -501,6 +501,7 @@ load_project :: proc(path: string) -> bool {
 	else do set_proj_ar(ar)                                  // projeto antigo: deriva do aspecto
 	ar_auto = false // projeto salvo traz seu próprio formato — não sobrescreve na próxima importação
 	dirty = false
+	history_baseline() // captura texto antes da primeira edição após abrir
 	set_proj_path(path) // Ctrl+S a partir daqui grava neste arquivo, sem pedir nome
 	set_toast(rl.TextFormat("Projeto aberto: %s", cs(file_name(path))))
 	return true

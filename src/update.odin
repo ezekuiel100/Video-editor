@@ -129,6 +129,15 @@ update :: proc() {
 			else if modal == .Silence do sil_close()
 			else if modal == .Export do modal = .None
 		}
+		if modal == .Caps {
+			ctrl_caps := rl.IsKeyDown(.LEFT_CONTROL) || rl.IsKeyDown(.RIGHT_CONTROL)
+			shift_caps := rl.IsKeyDown(.LEFT_SHIFT) || rl.IsKeyDown(.RIGHT_SHIFT)
+			if ctrl_caps {
+				if rl.IsKeyPressed(.Z) && !shift_caps do do_undo()
+				else if rl.IsKeyPressed(.Y) || (rl.IsKeyPressed(.Z) && shift_caps) do do_redo()
+			}
+			history_tick()
+		}
 		st.drag = .None; player_seek_drag = false; return
 	}
 
