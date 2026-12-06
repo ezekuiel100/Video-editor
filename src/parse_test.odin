@@ -124,22 +124,22 @@ find_media_dedup :: proc(t: ^testing.T) {
 @(test)
 audio_dup_ownership :: proc(t: ^testing.T) {
 	t_reset()
-	clips[0].has_audio = true; clips[0].dur = 100
+	clips[0].src_audio = true; clips[0].has_audio = true; clips[0].dur = 100
 	nsegs = 2
 	segs[0] = Seg{ src = 0, start = 0, dur = 10, in_off = 0,  track = 0, speed = 1 } // V1
 	segs[1] = Seg{ src = 0, start = 0, dur = 10, in_off = 20, track = 1, speed = 1 } // V2 (mesma fonte)
 	st.playhead = 5; play_clip = -1
-	// dono do c.music = trilha mais baixa; o outro (conteúdo diferente) é duplicado -> spv
-	testing.expect(t, music_owner_of(0) == 0, "dono = trilha mais baixa")
-	testing.expect(t, !seg_audio_dup(0), "o dono não é duplicado")
-	testing.expect(t, seg_audio_dup(1), "sobreposto com in_off diferente = duplicado")
-	// mesma posição na fonte (cópia idêntica empilhada) NÃO duplica (evita eco)
+	// Pausado, antecipa o master da trilha de vídeo superior.
+	testing.expect(t, music_owner_of(0) == 1, "dono antecipado = trilha superior")
+	testing.expect(t, !seg_audio_dup(1), "o dono não é duplicado")
+	testing.expect(t, seg_audio_dup(0), "outra contribuição da mesma fonte usa spv")
+	// Cópia idêntica também contribui, como amix no export.
 	segs[1].in_off = 0
-	testing.expect(t, !seg_audio_dup(1), "cópia idêntica não vira duplicado")
-	// o master (play_clip) é sempre o dono da sua fonte
-	segs[1].in_off = 20; play_clip = 1
-	testing.expect(t, music_owner_of(0) == 1, "master é o dono da fonte")
-	testing.expect(t, seg_audio_dup(0), "o outro seg (conteúdo diferente) vira duplicado")
+	testing.expect(t, seg_audio_dup(0), "cópia idêntica continua contribuindo via spv")
+	// Um master válido tem precedência sobre a eleição antecipada.
+	segs[1].in_off = 20; play_clip = 0
+	testing.expect(t, music_owner_of(0) == 0, "master é o dono da fonte")
+	testing.expect(t, seg_audio_dup(1), "o outro segmento vira duplicado")
 	// fora do playhead ninguém duplica
 	st.playhead = 50
 	testing.expect(t, !seg_audio_dup(0) && !seg_audio_dup(1), "fora do playhead: sem duplicado")

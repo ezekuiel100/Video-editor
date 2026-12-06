@@ -410,6 +410,7 @@ Clip :: struct {
 	                 // arquivo ORIGINAL e não depende de extração nenhuma.
 	is_img:    bool, // imagem estática (1 frame, sem áudio, duração livre na timeline)
 	is_audio:  bool, // mídia só-áudio (mp3/wav/...): sem vídeo, vai p/ trilha de áudio
+	mix_key:   u64,  // identidade do trecho que está ocupando c.music como secundário
 	mix_on:    bool, // (main) o music deste clipe está tocando como SECUNDÁRIO (mix)
 	// --- clipe de TEXTO (título/legenda): sem arquivo, sem decode; renderizado pela
 	// própria fonte no preview e por um PNG no export. Ocupa trilha de vídeo (overlay).

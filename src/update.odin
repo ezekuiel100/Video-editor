@@ -986,7 +986,7 @@ update :: proc() {
 		rl.UpdateMusicStream(seg_src(play_clip).music)
 	}
 	audio_secondary() // mixa as trilhas de áudio (música de fundo) em sincronia com o master
-	audio_speed_preview() // som dos segmentos com velocidade != 1 (tom preservado)
+	audio_speed_preview() // WAVs próprios: velocidade, sobreposições e preparação pausada
 	fades_settle()    // fades maiores que o clipe, depois que o arrasto assentou
 	history_tick()    // grava um passo de undo quando uma edição assenta
 

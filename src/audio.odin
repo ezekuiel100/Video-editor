@@ -164,6 +164,7 @@ try_chunk_open :: proc(c: ^Clip, local: f32) -> bool {
 	}
 	if c.has_audio do rl.UnloadMusicStream(c.music)
 	c.music = m; c.has_audio = true
+	c.mix_on = false; c.mix_key = 0
 	c.chunk_cov = f32(m.frameCount) / f32(max(m.stream.sampleRate, 1))
 	c.music_full = false
 	c.music_base = c.chunk_base
@@ -257,6 +258,7 @@ music_open :: proc(c: ^Clip, path: string) -> bool {
 	m, ok := music_load(path)
 	if !ok { c.music = {}; return false }
 	c.music = m
+	c.mix_on = false; c.mix_key = 0
 	c.music_base = 0 // head/completo começam na origem; quem abre chunk sobrescreve
 	c.music_full = false // quem abre o part_path(c,0) completo marca depois
 	c.music_slot = -1 // não é um slot de chunk; try_chunk_open sobrescreve ao abrir chunk
@@ -383,6 +385,7 @@ set_play_clip :: proc(si: int, local: f32) {
 		// Stop + Seek (nunca Unload+Load do OGG de ~90MB): recarregar na main
 		// a cada seek congelava o editor. O Stop descarta os sub-buffers velhos
 		// (senão tocava ~0.5s da posição antiga).
+		rl.SetMusicVolume(c.music, seg_gain(si, st.playhead) * player_vol)
 		rl.StopMusicStream(c.music)
 		rl.SeekMusicStream(c.music, target)
 		rl.PlayMusicStream(c.music)
@@ -397,8 +400,8 @@ set_play_clip :: proc(si: int, local: f32) {
 // MIXAGEM: toca em sincronia com o master TODOS os clipes com áudio sob o playhead que
 // NÃO são o master — trilhas de áudio (música) E vídeos EMPILHADOS (o de baixo, quando o
 // de cima é o relógio). O raylib soma os streams no device. Chamado todo frame — quando
-// pausado/fora do clipe, silencia. NÃO mexe no relógio (master). Fontes LONGAS (streaming,
-// áudio em janelas) podem não casar como secundário; o caso comum (clipes curtos) funciona.
+// pausado/fora do clipe, silencia. NÃO mexe no relógio (master). Cada cópia
+// sobreposta contribui; só uma usa c.music, as demais usam WAVs próprios.
 // arrasto que NÃO deve silenciar o playback (volume/fade/transição): igual ao bloco
 // do master — o usuário está ajustando áudio e precisa OUVIR a mudança ao vivo.
 // Antes o secundário/spv exigiam drag==None e mutavam justamente o que era ajustado.
@@ -417,28 +420,17 @@ audio_secondary :: proc() {
 		}
 		return
 	}
-	// passada 1: elege, POR FONTE, o segmento que a toca neste frame (1 rl.Music não
-	// toca 2 posições — mesma fonte 2x sob o playhead: o de trilha mais baixa vence,
-	// o outro fica mudo). Sem eleição, um seg fora do playhead pausava o stream que
-	// outro seg queria tocar, em loop (picote).
+	// Um stream por fonte, mas todos os outros segmentos contribuem via SPV.
 	win: [MAX_CLIPS]int
-	for k in 0 ..< MAX_CLIPS do win[k] = -1
-	for i in 0 ..< nsegs {
-		if !seg_ready(i) || i == play_clip do continue
-		// não gerencie a MESMA fonte do master aqui (o loop principal já cuida do c.music dela)
-		if play_clip >= 0 && play_clip < nsegs && segs[i].src == segs[play_clip].src do continue
-		if seg_speed(i) != 1 do continue // velocidade != 1: o áudio vem do spv (tom preservado)
-		if !seg_src(i).has_audio do continue
-		sg := &segs[i]
-		inside := st.playhead >= sg.start && st.playhead < sg.start + sg.dur
-		if !(st.playing && (st.drag == .None || audio_edit_drag()) && inside && !sg.muted && !track_muted[sg.track]) do continue
-		if win[sg.src] < 0 || segs[i].track < segs[win[sg.src]].track do win[sg.src] = i
+	for src in 0 ..< nclips {
+		win[src] = -1
+		if st.playing && (st.drag == .None || audio_edit_drag()) do win[src] = music_owner_at(src, st.playhead)
 	}
 	// passada 2: gerencia cada fonte secundária — toca o vencedor, pausa as demais
 	for s in 0 ..< nclips {
 		c := &clips[s]
 		if c.closed || !c.has_audio do continue
-		if play_clip >= 0 && play_clip < nsegs && segs[play_clip].src == s do continue // master cuida
+		if audio_segment_active(play_clip, st.playhead) && seg_speed(play_clip) == 1 && segs[play_clip].src == s do continue // master cuida
 		i := win[s]
 		if i < 0 {
 			if c.mix_on { rl.PauseMusicStream(c.music); c.mix_on = false }
@@ -457,10 +449,11 @@ audio_secondary :: proc() {
 		}
 		msdur := f32(c.music.frameCount) / f32(c.music.stream.sampleRate)
 		target := clamp(local - c.music_base, 0, msdur) // posição no ARQUIVO ativo
-		if !c.mix_on {
+		rl.SetMusicVolume(c.music, seg_gain(i, st.playhead) * player_vol)
+		if audio_mix_reacquire(c, i) {
 			rl.StopMusicStream(c.music); rl.SeekMusicStream(c.music, target); rl.PlayMusicStream(c.music)
 			for _ in 0 ..< 4 do rl.UpdateMusicStream(c.music)
-			c.mix_on = true
+			c.mix_on = true; c.mix_key = audio_mix_key(i)
 		} else {
 			if !rl.IsMusicStreamPlaying(c.music) do rl.ResumeMusicStream(c.music)
 			rl.UpdateMusicStream(c.music)
@@ -484,33 +477,55 @@ audio_secondary :: proc() {
 	}
 }
 
-// segmento que fica com o stream ÚNICO (c.music) da fonte sob o playhead: o master (play_clip)
-// se for dessa fonte; senão o de trilha mais BAIXA (mesma regra do audio_secondary). Só speed==1
-// disputa o c.music (speed!=1 sempre vem do spv).
-music_owner_of :: proc(src: int) -> int {
-	if play_clip >= 0 && play_clip < nsegs && segs[play_clip].src == src do return play_clip
+// Planejamento sem dispositivo de áudio: disponibilidade da FONTE não depende
+// de c.music ter terminado de carregar. Hidden é só visual, não silencia áudio.
+audio_segment_active :: proc(i: int, t: f32) -> bool {
+	if i < 0 || i >= nsegs || !seg_ready(i) do return false
+	sg := segs[i]
+	return !seg_src(i).closed && seg_src(i).src_audio && !sg.muted && !track_muted[sg.track] &&
+		t >= sg.start && t < sg.start + sg.dur
+}
+
+music_owner_at :: proc(src: int, t: f32) -> int {
+	// Master válido primeiro; ignora índices obsoletos após corte/mute/mudança de speed.
+	if audio_segment_active(play_clip, t) && segs[play_clip].src == src && seg_speed(play_clip) == 1 do return play_clip
+	// Pausado, antecipa a mesma eleição que o playback fará ao dar play.
+	master := audio_seg_at(t)
+	if audio_segment_active(master, t) && segs[master].src == src && seg_speed(master) == 1 do return master
 	owner := -1
 	for i in 0 ..< nsegs {
-		sg := segs[i]
-		if sg.src != src || !seg_ready(i) || !seg_src(i).has_audio || seg_speed(i) != 1 do continue
-		if sg.muted || track_muted[sg.track] do continue
-		if !(st.playhead >= sg.start && st.playhead < sg.start + sg.dur) do continue
-		if owner < 0 || sg.track < segs[owner].track do owner = i
+		if !audio_segment_active(i, t) || segs[i].src != src || seg_speed(i) != 1 do continue
+		if owner < 0 || segs[i].track < segs[owner].track do owner = i
 	}
 	return owner
 }
+music_owner_of :: proc(src: int) -> int { return music_owner_at(src, st.playhead) }
 
-// o segmento i precisa do PRÓPRIO áudio (via spv) por sobrepor outro da MESMA fonte que já ocupa
-// o c.music (1 rl.Music não toca 2 posições — antes o duplicado ficava mudo). Só quando o conteúdo
-// DIFERE do dono: cópias idênticas empilhadas seguem com um único áudio (sem eco/dobra).
-seg_audio_dup :: proc(i: int) -> bool {
-	if !seg_ready(i) || !seg_src(i).has_audio || seg_speed(i) != 1 do return false
+// Cada segmento é uma contribuição, inclusive cópias idênticas (como amix no
+// export). Não descartar diferenças menores que 50ms nem o ganho/fade das cópias.
+seg_audio_dup_at :: proc(i: int, t: f32) -> bool {
+	if !audio_segment_active(i, t) || seg_speed(i) != 1 do return false
+	owner := music_owner_at(segs[i].src, t)
+	return owner >= 0 && owner != i
+}
+seg_audio_dup :: proc(i: int) -> bool { return seg_audio_dup_at(i, st.playhead) }
+
+seg_uses_spv_at :: proc(i: int, t: f32) -> bool {
+	if !audio_segment_active(i, t) do return false
+	return seg_speed(i) != 1 || !seg_src(i).has_audio || seg_audio_dup_at(i, t)
+}
+
+// Identidade do trecho secundário, não só índice (segs compacta após remoção).
+// Trocar 100ms na fonte exige seek mesmo abaixo do limiar de drift de 300ms.
+audio_mix_key :: proc(i: int) -> u64 {
 	sg := segs[i]
-	if sg.muted || track_muted[sg.track] do return false
-	if !(st.playhead >= sg.start && st.playhead < sg.start + sg.dur) do return false
-	owner := music_owner_of(sg.src)
-	if owner < 0 || owner == i do return false
-	return abs(seg_local(i, st.playhead) - seg_local(owner, st.playhead)) >= 0.05 // posição na fonte difere
+	h := spv_key(i, 0)
+	h = (h ~ u64(u32(seg_src(i).aid))) * 1099511628211
+	h = (h ~ u64(transmute(u32)sg.start)) * 1099511628211
+	return h
+}
+audio_mix_reacquire :: proc(c: ^Clip, i: int) -> bool {
+	return !c.mix_on || c.mix_key != audio_mix_key(i)
 }
 
 // ---- preview de VELOCIDADE com tom preservado (time-stretch via ffmpeg atempo) ----
@@ -560,6 +575,7 @@ spv_key :: proc(i, ci: int) -> u64 {
 	sg := segs[i]
 	h: u64 = 1469598103934665603
 	h = (h ~ u64(u32(sg.src)))                 * 1099511628211
+	h = (h ~ u64(u32(seg_src(i).aid)))         * 1099511628211
 	h = (h ~ u64(transmute(u32)sg.in_off))     * 1099511628211
 	h = (h ~ u64(transmute(u32)sg.dur))        * 1099511628211
 	h = (h ~ u64(transmute(u32)seg_speed(i)))  * 1099511628211
@@ -747,7 +763,8 @@ spv_poll :: proc() {
 }
 
 // toca, em sincronia com o playhead, o áudio pré-renderizado dos segmentos com
-// speed != 1 sob o playhead. Chamado todo frame junto com audio_secondary.
+// speed != 1, cópias sobrepostas e fallback sem stream nativo. A preparação
+// também roda pausada; só a reprodução depende de st.playing.
 spv_dbg_tick: int
 audio_speed_preview :: proc() {
 	pt := prof_beg(.Audio); defer prof_end(.Audio, pt)
@@ -757,7 +774,7 @@ audio_speed_preview :: proc() {
 	for i in 0 ..< nsegs {
 		// usa o WAV por-segmento (spv) quando o áudio da fonte NÃO pode vir do c.music:
 		// velocidade != 1 (tom preservado) OU duplicado (mesma fonte já ocupa o c.music).
-		uses_spv := seg_ready(i) && seg_src(i).has_audio && (seg_speed(i) != 1 || seg_audio_dup(i))
+		uses_spv := seg_uses_spv_at(i, st.playhead)
 		// o slot guarda o render de OUTRO segmento? spv é indexado por segmento, mas segs[]
 		// é compactado em remove_seg/remove_media (sem deslocar spv, ao contrário de
 		// seg_marked) e trocado inteiro no undo/redo. O laço acima só varre i >= nsegs, então
@@ -766,7 +783,7 @@ audio_speed_preview :: proc() {
 		// playhead) libera só o que ficou órfão — um render válido de segmento duplicado
 		// sobrevive ao playhead sair de cima dele.
 		if spv_orphan(i) do spv_release(i)
-		if !uses_spv {
+		if !uses_spv || src_preview >= 0 {
 			for s in 0 ..< 2 do if spv[i][s].on { rl.PauseMusicStream(spv[i][s].music); spv[i][s].on = false }
 			continue
 		}
@@ -779,11 +796,7 @@ audio_speed_preview :: proc() {
 		k := spv_key(i, ci)
 		// silencia o slot da OUTRA janela (a que acabou de sair de cena)
 		if o := &spv[i][1 - (ci & 1)]; o.on { rl.PauseMusicStream(o.music); o.on = false }
-		// (re)gera o WAV quando necessário e a interação assentou (não arrastando o slider)
-		if want && (!e.ok || e.key != k) && ui_slider_active != 9 && spv_render_idx < 0 &&
-		   !(e.bad_key == k && e.bad_n >= SPV_TRIES) {
-			spv_request(i, ci, k)
-		}
+		// Preparação é independente de Play; o scheduler prioriza janelas atuais.
 		when DBG_SPV { // 1 linha por segundo por segmento: por que está (ou não) soando
 			if want && spv_dbg_tick % 60 == 0 {
 				wl := e.ok ? f32(e.music.frameCount) / f32(e.music.stream.sampleRate) : -1
@@ -795,17 +808,8 @@ audio_speed_preview :: proc() {
 			}
 		}
 		if want && e.ok && e.key == k {
-			// PRÉ-BUSCA da próxima janela no outro slot: renderiza enquanto esta toca,
-			// para a troca na borda não ficar muda pelos ~1-2s do ffmpeg.
-			if nci := ci + 1; nci < spv_nchunks(i) && tl_local > f32(nci)*SPV_CHUNK - SPV_PRE {
-				n  := &spv[i][nci & 1]
-				nk := spv_key(i, nci)
-				if (!n.ok || n.key != nk) && ui_slider_active != 9 && spv_render_idx < 0 &&
-				   !(n.bad_key == nk && n.bad_n >= SPV_TRIES) {
-					spv_request(i, nci, nk)
-				}
-			}
 			local := tl_local - f32(ci) * SPV_CHUNK // posição DENTRO da janela (WAV @ 1x)
+			rl.SetMusicVolume(e.music, seg_gain(i, st.playhead) * player_vol)
 			if !e.on {
 				rl.StopMusicStream(e.music); rl.SeekMusicStream(e.music, local); rl.PlayMusicStream(e.music)
 				for _ in 0 ..< 4 do rl.UpdateMusicStream(e.music)
@@ -827,4 +831,5 @@ audio_speed_preview :: proc() {
 		}
 	}
 	spv_poll()
+	spv_prepare_preview()
 }

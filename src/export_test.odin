@@ -320,6 +320,20 @@ graph_audio_e_video_no_mesmo_trecho :: proc(t: ^testing.T) {
 			"segmento %d: vídeo em %.3f..%.3f mas áudio em %.3f..%.3f", k, va, vb, aa, ab)
 	}
 }
+@(test)
+graph_mesma_fonte_soma_cada_segmento :: proc(t: ^testing.T) {
+	for offset in ([]f32{0, 0.02, 20}) {
+		t_export_reset()
+		add_seg(0, 0, 0, 10, 0)
+		b := add_seg(0, 0, offset, 10, 1)
+		segs[b].vol = 0.5; segs[b].fade_in = 1
+		_, g := t_build(t)
+		testing.expect(t, strings.count(g, "atrim=") == 2, "cada cópia tem cadeia de áudio própria")
+		testing.expect(t, strings.contains(g, "[a0][a1]amix=inputs=2:normalize=0:dropout_transition=0"), "soma sem deduplicar cópias idênticas ou próximas")
+		testing.expect(t, strings.contains(g, "volume=0.500,afade=t=in:st=0:d=1.000"), "cada cópia mantém seu ganho e fade")
+	}
+}
+
 
 @(test)
 graph_adelay_posiciona_na_timeline :: proc(t: ^testing.T) {
