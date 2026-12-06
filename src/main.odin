@@ -472,7 +472,7 @@ main :: proc() {
 	canvas_uv = rl.GetShaderLocation(canvas_shader, "region")
 	canvas_step = rl.GetShaderLocation(canvas_shader, "blurStep")
 	canvas_lod = rl.GetShaderLocation(canvas_shader, "blurLod")
-	bulge_shader = rl.LoadShaderFromMemory(nil, BULGE_FS)
+	bulge_shader = rl.LoadShaderFromMemory(nil, bulge_shader_source())
 	bulge_ok = bulge_shader.id != 0
 	if bulge_ok {
 		bulge_loc_uv0      = rl.GetShaderLocation(bulge_shader, "uv0")
@@ -597,4 +597,3 @@ main :: proc() {
 	// inclusive o buffer do som de fim de export — por isso nada de UnloadSound aqui).
 	close_now()
 }
-

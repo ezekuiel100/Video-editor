@@ -20,8 +20,8 @@ fx_loc_kind, fx_loc_amt, fx_loc_time, fx_loc_ang: i32 // clipes de efeito de fai
 fx_loc_n, fx_loc_ctr, fx_loc_rad: i32 // tamanho da pilha + centro/raio local de cada efeito
 fx_loc_tblur, fx_loc_tpix, fx_loc_tneg: i32 // transições de edit (desfoque / pixelizar / negativo)
 
-// pilha de efeitos de faixa enviada ao shader numa passada (casa com NFX do GLSL)
-FX_STACK :: 4
+// Cabe toda a timeline; NFX do GLSL é gerado a partir desta mesma constante.
+FX_STACK :: MAX_FX
 Fx_Stack :: struct {
 	n:    int,
 	kind: [FX_STACK]f32,
@@ -31,7 +31,7 @@ Fx_Stack :: struct {
 	ctr:  [FX_STACK][2]f32,
 	rad:  [FX_STACK]f32,
 }
-// empilha um efeito; false se a pilha já está cheia (o excedente fica só no export)
+// Empilha na ordem de aplicação, com capacidade para todos os efeitos da timeline.
 fx_stack_push :: proc(s: ^Fx_Stack, kind: int, amt, t, ang: f32, ctr: [2]f32, rad: f32) -> bool {
 	if s.n >= FX_STACK do return false
 	s.kind[s.n] = f32(kind); s.amt[s.n] = amt; s.time[s.n] = t
@@ -45,7 +45,7 @@ WOBBLE_HZ_DEF :: f32(2) // frequência padrão do wobble (Hz, quando wobble_spee
 // com queda suave até a borda do raio → amplia/aperta uma região circular (efeito "rosto
 // inflado" dos memes). Trabalha em coords LOCAIS da sub-região amostrada (respeita crop),
 // e clampa a amostragem à região p/ não vazar p/ vizinhos no atlas.
-BULGE_FS : cstring : `#version 330
+BULGE_FS :: `#version 330
 in vec2 fragTexCoord; in vec4 fragColor;
 uniform sampler2D texture0; uniform vec4 colDiffuse;
 uniform vec2 uv0;       // canto sup-esq da região amostrada (coords de textura)
@@ -65,7 +65,7 @@ uniform float wipeEdge;    // progresso 0..1 da máscara (orgânico / wipe / ír
 uniform float wipeFeather; // 0 = desligado; maciez da fumaça/tinta (orgânico)
 uniform float wipeInv;     // 1 = clipe que SAI (máscara invertida)
 uniform float wipeKind;    // 0=off/orgânico | 2..5 wipe L/R/U/D | 10 íris | 18 relógio
-#define NFX 4
+#define NFX FX_STACK_CAPACITY
 uniform int   fxN;         // nº de efeitos de faixa EMPILHADOS (0..NFX), na ordem do export (trilha de baixo primeiro)
 uniform float fxKind[NFX]; // 2 pixel | 3 blur | 4 grain | 5 mirror | 6 sharp | 7 spot | 8 shake | 9 poster | 10 invert | 11 wave | 12 hue | 13 glow | 14 kaleido | 15 scan | 16 edge | 17 blur-part | 18 chroma
 uniform float fxAmt[NFX];  // intensidade 0..1 de cada efeito (chroma: similaridade)
@@ -1097,7 +1097,7 @@ draw_seg_composited :: proc(i: int, vt, opac_mul, fx, fy, fw, fh: f32, sel_box: 
 			for k in 0 ..< nfx {
 				fs := fxsegs[k]
 				if fs.track != t || fs.kind == FX_CHROMA do continue
-				if st.playhead < fs.start || st.playhead >= fs.start + fs.dur do continue
+				if vt < fs.start || vt >= fs.start + fs.dur do continue
 				n_track_fx += 1
 				switch {
 				case fs.kind == FX_DISTORT:
@@ -1161,14 +1161,7 @@ draw_seg_composited :: proc(i: int, vt, opac_mul, fx, fy, fw, fh: f32, sel_box: 
 		rl.SetShaderValue(bulge_shader, fx_loc_wipe_feather, &wf, .FLOAT)
 		rl.SetShaderValue(bulge_shader, fx_loc_wipe_inv, &wi, .FLOAT)
 		rl.SetShaderValue(bulge_shader, fx_loc_wipe_kind, &wk, .FLOAT)
-		nst := i32(stk.n)
-		rl.SetShaderValue(bulge_shader, fx_loc_n, &nst, .INT)
-		rl.SetShaderValueV(bulge_shader, fx_loc_kind, &stk.kind, .FLOAT, FX_STACK)
-		rl.SetShaderValueV(bulge_shader, fx_loc_amt, &stk.amt, .FLOAT, FX_STACK)
-		rl.SetShaderValueV(bulge_shader, fx_loc_time, &stk.time, .FLOAT, FX_STACK)
-		rl.SetShaderValueV(bulge_shader, fx_loc_ang, &stk.ang, .FLOAT, FX_STACK)
-		rl.SetShaderValueV(bulge_shader, fx_loc_ctr, &stk.ctr, .VEC2, FX_STACK)
-		rl.SetShaderValueV(bulge_shader, fx_loc_rad, &stk.rad, .FLOAT, FX_STACK)
+		fx_stack_upload(bulge_shader, &stk)
 		// transição de edit: raio/blocos em frações LOCAIS da região; o eixo y segue o aspecto
 		// do recorte (sem o esticão), como o boxblur/scale do export no quadro segW×segH
 		rasp := chpx > 0 ? cwpx/chpx : 1
@@ -1755,3 +1748,22 @@ void main() {
     }
     finalColor = acc/total * fragColor;
 }`
+
+// #version continua sendo a primeira linha. Não manter um segundo limite literal
+// no GLSL: mudanças futuras em MAX_FX devem alcançar CPU, shader e uploads juntos.
+bulge_shader_source :: proc() -> cstring {
+	text, _ := strings.replace_all(BULGE_FS, "FX_STACK_CAPACITY", fmt.tprintf("%d", FX_STACK), context.temp_allocator)
+	return strings.clone_to_cstring(text, context.temp_allocator)
+}
+
+// Mesmo caminho de upload usado pela prévia e pelo teste real de GPU.
+fx_stack_upload :: proc(shader: rl.Shader, stk: ^Fx_Stack) {
+	n := i32(stk.n)
+	rl.SetShaderValue(shader, fx_loc_n, &n, .INT)
+	rl.SetShaderValueV(shader, fx_loc_kind, &stk.kind, .FLOAT, FX_STACK)
+	rl.SetShaderValueV(shader, fx_loc_amt, &stk.amt, .FLOAT, FX_STACK)
+	rl.SetShaderValueV(shader, fx_loc_time, &stk.time, .FLOAT, FX_STACK)
+	rl.SetShaderValueV(shader, fx_loc_ang, &stk.ang, .FLOAT, FX_STACK)
+	rl.SetShaderValueV(shader, fx_loc_ctr, &stk.ctr, .VEC2, FX_STACK)
+	rl.SetShaderValueV(shader, fx_loc_rad, &stk.rad, .FLOAT, FX_STACK)
+}
