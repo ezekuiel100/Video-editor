@@ -1927,15 +1927,29 @@ draw_fx_settings :: proc(r: rl.Rectangle) {
 		y += 36
 		txt("Dobra a metade do quadro sobre a outra.", x, y, FS_XS, MUTED); y += 22
 	case FX_BLUR_PART:
+		if ui_btn({x, y, cw, 26}, motion_thr != nil ? "Cancelar rastreamento" : "Rastrear a partir daqui", false) {
+			if motion_thr != nil { motion_cancel() } else { motion_start() }
+		}; y += 32
+		if f.motion_n > 0 {
+            last := f.start+f.motion[f.motion_n-1].t
+			if ui_btn({x, y, cw, 24}, "Remover rastreamento", false) do f.motion_n = 0
+            y += 30
+            txt(rl.TextFormat("Rastreado ate %.2f s", f64(last)), x, y, FS_XS, MUTED); y += 18
+            if last < f.start+f.dur-0.15 {
+                txt("Parcial: corrija o alvo e retome desse ponto.", x, y, FS_XS, WARN); y += 18
+            }
+        }
+		if motion_thr != nil { txt(rl.TextFormat("Analisando: %d%%", intrinsics.atomic_load(&motion_progress)), x, y, FS_XS, MUTED); y += 20 }
 		if f.radius <= 0 do f.radius = 0.22
 		txt("Intensidade", x, y, FS_MD, TEXT); txt(rl.TextFormat("%d%%", i32(f.amount*100)), vx, y, FS_MD, ACCENT); y += 20
 		ui_slider(40, { x, y, cw, 16 }, &f.amount, 0, 1); y += 28
 		txt("Tamanho", x, y, FS_MD, TEXT); txt(rl.TextFormat("%d%%", i32(f.radius*100)), vx, y, FS_MD, ACCENT); y += 20
 		ui_slider(41, { x, y, cw, 16 }, &f.radius, 0.08, 0.7); y += 28
-		txt("Centro X", x, y, FS_MD, TEXT); txt(rl.TextFormat("%d", i32(f.cx*100)), vx, y, FS_MD, ACCENT); y += 20
-		ui_slider(42, { x, y, cw, 16 }, &f.cx, -0.5, 0.5); y += 28
-		txt("Centro Y", x, y, FS_MD, TEXT); txt(rl.TextFormat("%d", i32(f.cy*100)), vx, y, FS_MD, ACCENT); y += 20
-		ui_slider(43, { x, y, cw, 16 }, &f.cy, -0.5, 0.5); y += 28
+		pos := motion_at(f^, st.playhead)
+		txt("Centro X", x, y, FS_MD, TEXT); txt(rl.TextFormat("%d", i32(pos.cx*100)), vx, y, FS_MD, ACCENT); y += 20
+		if ui_slider(42, { x, y, cw, 16 }, &pos.cx, -0.5, 0.5) { f.cx = pos.cx; if f.motion_n > 0 do motion_put(f, {st.playhead-f.start,pos.cx,pos.cy}) }; y += 28
+		txt("Centro Y", x, y, FS_MD, TEXT); txt(rl.TextFormat("%d", i32(pos.cy*100)), vx, y, FS_MD, ACCENT); y += 20
+		if ui_slider(43, { x, y, cw, 16 }, &pos.cy, -0.5, 0.5) { f.cy = pos.cy; if f.motion_n > 0 do motion_put(f, {st.playhead-f.start,pos.cx,pos.cy}) }; y += 28
 		txt("Forma", x, y, FS_MD, MUTED); y += 22
 		quad := f.angle < 0.5
 		if ui_btn({ x, y, (cw-8)/2, 26 }, "Quadrado", quad) do f.angle = 0
@@ -3011,7 +3025,7 @@ draw_preview :: proc(r: rl.Rectangle) {
 	// o centro sem os sliders). Só quando é Distorção e está sob o playhead (efeito visível).
 	if !crop_mode && src_preview < 0 && fx_sel >= 0 && fx_sel < nfx && g_frame.width > 0 &&
 	   (fxsegs[fx_sel].kind == FX_DISTORT || fxsegs[fx_sel].kind == FX_SPOT || fxsegs[fx_sel].kind == FX_BLUR_PART) && st.playhead >= fxsegs[fx_sel].start && st.playhead < fxsegs[fx_sel].start + fxsegs[fx_sel].dur {
-		f := fxsegs[fx_sel]
+		f := motion_at(fxsegs[fx_sel], st.playhead)
 		m := rl.GetMousePosition()
 		ccx := g_frame.x + g_frame.width/2 + f.cx*g_frame.width
 		ccy := g_frame.y + g_frame.height/2 + f.cy*g_frame.height
@@ -3042,6 +3056,7 @@ draw_preview :: proc(r: rl.Rectangle) {
 		rl.EndScissorMode()
 		if near && rl.CheckCollisionPointRec(m, video) && !rl.CheckCollisionPointRec(m, g_insp_card) && st.drag == .None && ui_slider_active == -1 &&
 		   rl.IsMouseButtonPressed(.LEFT) && !ctx_open && !ctx_ate {
+			if fxsegs[fx_sel].motion_n > 0 do st.playing = false
 			st.drag = .FxCtr
 		}
 		if hot do rl.SetMouseCursor(.RESIZE_ALL)

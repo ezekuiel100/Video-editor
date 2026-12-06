@@ -10,6 +10,7 @@ import win "core:sys/windows"
 
 // limpa o projeto atual: fecha todas as mídias, zera timeline e histórico
 clear_project :: proc() {
+	motion_cancel()
 	recovery_document_reset()
 	st.playing = false; play_clip = -1; src_preview = -1
 	// zerar nclips faz o import_media voltar a distribuir os slots 0,1,2...: um pedido de
@@ -134,6 +135,12 @@ save_project_text :: proc() -> string {
 		e := fxsegs[i]
 		fmt.sbprintf(&b, "%d %.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f %d\n", e.kind, e.start, e.dur, e.amount, e.radius, e.cx, e.cy, e.wobble, e.speed, e.angle, e.track)
 	}
+    for i in 0 ..< nfx {
+        e := &fxsegs[i]
+        if e.motion_n == 0 do continue
+        fmt.sbprintf(&b, "motion %d %d\n", i, e.motion_n)
+        for q in e.motion[:e.motion_n] do fmt.sbprintf(&b, "%.6f %.6f %.6f\n", q.t, q.x, q.y)
+    }
 	// falas das faixas de legendas: `cues <idx-de-mídia> <n>` + n linhas `t0 t1 texto`
 	for i in 0 ..< nclips {
 		if idx[i] < 0 || !clips[i].is_caps || len(clips[i].caps) == 0 do continue
@@ -381,6 +388,17 @@ load_project :: proc(path: string) -> bool {
 				body := strings.trim_space(rest[sp2 + 1:])
 				if body != "" do append(&cueload, CueLoad{ mi, t0, t1, body })
 			}
+        case "motion":
+            mi := len(toks) > 1 ? (strconv.parse_int(toks[1]) or_else -1) : -1
+            count := len(toks) > 2 ? (strconv.parse_int(toks[2]) or_else -1) : -1
+            if mi < 0 || mi >= len(fxd) || count < 0 || count > MOTION_MAX || li+count > len(lines) { malformed = true; break }
+            for _ in 0 ..< count {
+                ft := strings.fields(strings.trim_space(lines[li]), context.temp_allocator); li += 1
+                if len(ft) != 3 { malformed = true; break }
+                q := MotionKey{strconv.parse_f32(ft[0]) or_else -1, strconv.parse_f32(ft[1]) or_else 9, strconv.parse_f32(ft[2]) or_else 9}
+                if !(q.t >= 0 && q.t < 1e7 && abs(q.x) <= 0.5 && abs(q.y) <= 0.5) { malformed = true; break }
+                motion_put(&fxd[mi], q)
+            }
 		case "fx": // clipes de efeito da faixa
 			n := len(toks) >= 2 ? (strconv.parse_int(toks[1]) or_else 0) : 0
 			if n < 0 || li + n > len(lines) { malformed = true; break }

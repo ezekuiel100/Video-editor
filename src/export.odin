@@ -876,6 +876,7 @@ export_color_filters :: proc(fb: ^strings.Builder, sg: Seg) {
 // filtro de um clipe de EFEITO DE FAIXA (já com o pad de entrada impresso). Sem geq RGB —
 // isso travava o export (ver t_assert_geq_barato). Distortion com mapa vai por outro ramo.
 export_emit_track_fx :: proc(fb: ^strings.Builder, e: FxSeg, k, W, H: int) {
+	if e.kind == FX_BLUR_PART && e.motion_n > 0 { motion_export(fb, e, k, W, H); return }
 	amt := clamp(e.amount, 0, 1)
 	switch e.kind {
 	case FX_DISTORT: // fallback (mapa falhou): aproximação por lente

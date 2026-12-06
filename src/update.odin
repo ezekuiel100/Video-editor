@@ -13,6 +13,7 @@ import win "core:sys/windows"
 
 // ---------- update ----------
 update :: proc() {
+	motion_poll()
 	// Recuperação de startup: não deixa drop/import/atalhos alterar o projeto atrás.
 	if modal == .Recovery {
 		rl.SetTargetFPS(30)
@@ -545,6 +546,7 @@ update :: proc() {
 		// SEM encaixe no meio: a "zona morta" fazia o centro pular pro meio (parecia um ímã)
 		f.cx = clamp((m.x - (g_frame.x + g_frame.width/2)) / g_frame.width, -0.5, 0.5)
 		f.cy = clamp((m.y - (g_frame.y + g_frame.height/2)) / g_frame.height, -0.5, 0.5)
+		if f.motion_n > 0 do motion_put(f, {st.playhead-f.start, f.cx, f.cy})
 	} else if st.drag == .Bin && bin_drag >= 0 && bin_drag < nclips {
 		over_newv := !clips[bin_drag].is_audio && g_nv < MAXV && rl.CheckCollisionPointRec(m, g_newv_zone)
 		over_newa :=  clips[bin_drag].is_audio && g_na < MAXA && rl.CheckCollisionPointRec(m, g_newa_zone)

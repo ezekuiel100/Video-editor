@@ -297,7 +297,11 @@ FX_SCAN      :: 15
 FX_EDGE      :: 16
 FX_BLUR_PART :: 17
 FX_CHROMA    :: 18
+MotionKey :: struct { t, x, y: f32 }
+MOTION_MAX :: 451
 FxSeg :: struct {
+	motion_n: int,
+	motion: [MOTION_MAX]MotionKey,
 	kind:   int,
 	track:  int, // trilha de VÍDEO onde o efeito está (afeta essa trilha e as ABAIXO dela: índice <= track)
 	start, dur: f32,

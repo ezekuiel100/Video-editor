@@ -1095,7 +1095,7 @@ draw_seg_composited :: proc(i: int, vt, opac_mul, fx, fy, fw, fh: f32, sel_box: 
 		for t in sg.track ..< g_nv {
 			if track_hidden[t] do continue // trilha oculta (olho): seus efeitos não aplicam
 			for k in 0 ..< nfx {
-				fs := fxsegs[k]
+				fs := motion_at(fxsegs[k], vt)
 				if fs.track != t || fs.kind == FX_CHROMA do continue
 				if vt < fs.start || vt >= fs.start + fs.dur do continue
 				n_track_fx += 1
