@@ -27,6 +27,7 @@ Editor de vídeo não-linear, escrito em **[Odin](https://odin-lang.org/)** com 
 - **Export** — `ffmpeg filter_complex` reproduzindo transforms/fades/velocidade do preview.
 - **Screenshot** do quadro atual (PNG/JPG) — o arquivo entra no **bin** para usar na timeline.
 - **Salvar / abrir projeto** (`.ovp`), **desfazer/refazer**.
+- **Salvamento automático e recuperação** — a cada 30 segundos, se houver alterações e nenhuma edição/modal em curso, grava uma cópia separada em `%LOCALAPPDATA%/OdinVideoEditor-Recovery` (fallback: `%TEMP%`). Não sobrescreve o projeto original nem tira a indicação de alterações não salvas. A escrita usa arquivo temporário, flush e substituição somente após sucesso; cada instância tem um lock exclusivo. Após uma interrupção, o próximo lançamento oferece **Recuperar**, **Próxima cópia** e **Agora não** (Esc também adia sem apagar). O documento recuperado exige **Salvar como** via Ctrl+S; sua origem é mantida até salvar ou descartar conscientemente o documento. Salvar, Novo/Abrir confirmado e fechamento normal limpam a recuperação do documento atual. Modos `-bench`, `-shot` e `-dump-export` não usam recuperação. As cópias guardam o estado do projeto, **não duplicam os arquivos de mídia**; até os últimos 30 segundos podem não estar na cópia, e esse intervalo pode aumentar durante uma edição ou modal aberto.
 
 ---
 

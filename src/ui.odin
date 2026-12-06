@@ -430,6 +430,7 @@ draw_modal :: proc(sw, sh: f32) {
 	if modal == .None do return
 	g_modal_draw = true
 	defer g_modal_draw = false
+	if modal == .Recovery { draw_recovery_modal(sw, sh); return }
 	if modal == .Crop { draw_crop_modal(sw, sh); return } // modal próprio (frame + retângulo)
 	if modal == .ProjSettings { draw_projset_modal(sw, sh); return } // proporção + resolução do projeto
 	if modal == .Silence { draw_silence_modal(sw, sh); return }

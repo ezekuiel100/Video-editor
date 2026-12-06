@@ -10,6 +10,7 @@ import win "core:sys/windows"
 
 // limpa o projeto atual: fecha todas as mídias, zera timeline e histórico
 clear_project :: proc() {
+	recovery_document_reset()
 	st.playing = false; play_clip = -1; src_preview = -1
 	// zerar nclips faz o import_media voltar a distribuir os slots 0,1,2...: um pedido de
 	// prévia pendente do export abriria a prévia de OUTRA mídia, a que caísse no slot
@@ -50,12 +51,16 @@ guard_unsaved :: proc(pa: Pending) {
 	pending_action = pa
 	// `dirty` tambem cobre efeitos de faixa, layout e configuracoes do projeto.
 	// Nenhum deles exige que exista um Seg para precisar de confirmacao.
-	if dirty && modal == .None do modal = .Confirm
+	// Um modal de export/falas não autoriza descartar trabalho no Alt+F4.
+	if dirty do modal = .Confirm
 	else do do_pending()
 }
 request_new   :: proc() { guard_unsaved(.New) }
 request_open  :: proc() { guard_unsaved(.Open) }
-request_close :: proc() { if modal != .Confirm do guard_unsaved(.Close) }
+request_close :: proc() {
+	if modal == .Recovery { recovery_postpone(); should_close = true; return }
+	if modal != .Confirm do guard_unsaved(.Close)
+}
 
 // salva o projeto (.ovp): proporção + mídias (caminhos) + segmentos (com transform/áudio)
 // monta o TEXTO do .ovp (no temp_allocator), sem tocar disco. Separado de save_project
@@ -267,6 +272,7 @@ save_project :: proc(path: string) -> bool {
 	if os.write_entire_file(path, transmute([]u8)txt) == nil {
 		set_proj_path(path)
 		dirty = false
+		recovery_document_reset()
 		save_flash_ok = true
 		save_flash_t = 1.6
 		set_toast(rl.TextFormat("Salvo: %s", cs(file_name(path))))
@@ -279,11 +285,11 @@ save_project :: proc(path: string) -> bool {
 }
 
 // carrega um projeto (.ovp): limpa o atual, reimporta as mídias e recria os segmentos
-load_project :: proc(path: string) {
+load_project :: proc(path: string) -> bool {
 	data, rerr := os.read_entire_file(path, context.temp_allocator)
-	if rerr != nil { set_toast("Falha ao abrir o projeto"); return }
+	if rerr != nil { set_toast("Falha ao abrir o projeto"); return false }
 	lines := strings.split_lines(string(data), context.temp_allocator)
-	if len(lines) < 1 || strings.trim_space(lines[0]) != "OVP1" { set_toast("Arquivo de projeto inválido"); return }
+	if len(lines) < 1 || strings.trim_space(lines[0]) != "OVP1" { set_toast("Arquivo de projeto inválido"); return false }
 	ar: f32 = 16.0/9
 	loaded_blur := false
 	loaded_blur_amount := f32(0.5)
@@ -397,7 +403,7 @@ load_project :: proc(path: string) {
 		}
 		if malformed do break
 	}
-	if malformed { set_toast("Arquivo de projeto truncado ou inválido"); return }
+	if malformed { set_toast("Arquivo de projeto truncado ou inválido"); return false }
 	// aplica: limpa, reimporta (slots 0..N-1 na ordem), recria segmentos
 	clear_project()
 	canvas_blur = loaded_blur
@@ -497,6 +503,7 @@ load_project :: proc(path: string) {
 	dirty = false
 	set_proj_path(path) // Ctrl+S a partir daqui grava neste arquivo, sem pedir nome
 	set_toast(rl.TextFormat("Projeto aberto: %s", cs(file_name(path))))
+	return true
 }
 
 // diálogo nativo "Salvar como" — retorna o caminho escolhido (folder+nome)

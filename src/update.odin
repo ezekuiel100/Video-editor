@@ -13,6 +13,13 @@ import win "core:sys/windows"
 
 // ---------- update ----------
 update :: proc() {
+	// Recuperação de startup: não deixa drop/import/atalhos alterar o projeto atrás.
+	if modal == .Recovery {
+		rl.SetTargetFPS(30)
+		if rl.IsFileDropped() { files := rl.LoadDroppedFiles(); rl.UnloadDroppedFiles(files) }
+		if rl.IsKeyPressed(.ESCAPE) do recovery_postpone()
+		return
+	}
 	// FPS dinâmico: parado (sem playback nem arrasto), 30fps bastam p/ a UI —
 	// metade do custo de render; qualquer interação volta a 60 no frame seguinte.
 	// O avanço por relógio de parede usa dt, então funciona em qualquer fps.

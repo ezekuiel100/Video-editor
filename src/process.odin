@@ -286,6 +286,7 @@ lane_leave :: proc(l: ^Lane) {
 // NÃO liberamos (delete) nenhum buffer: um worker ainda pode estar escrevendo nele — como
 // não liberamos nada, não há use-after-free; o os.exit encerra as threads em bloco.
 close_now :: proc() {
+	recovery_shutdown()
 	intrinsics.atomic_store(&app_closing, true) // barra qualquer novo spawn de ffmpeg
 	intrinsics.atomic_store(&scrub_run, false)
 	// 1) mata TODO ffmpeg em voo -> solta os handles dos temporários que ele escreve

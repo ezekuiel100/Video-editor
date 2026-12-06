@@ -233,7 +233,7 @@ preview_ar :: proc() -> f32 {
 
 
 // --- modais (exportar / screenshot / conclusão) ---
-Modal :: enum { None, Export, Shot, Done, Confirm, Crop, ProjSettings, Silence, STT, Caps }
+Modal :: enum { None, Export, Shot, Done, Confirm, Crop, ProjSettings, Silence, STT, Caps, Recovery }
 // ação adiada até o usuário responder o "salvar alterações?" (modal Confirm)
 Pending :: enum { None, Close, New, Open }
 pending_action: Pending
@@ -511,6 +511,7 @@ main :: proc() {
 	else      do intrinsics.atomic_store(&tf_done, true)
 
 	st = State{ active_tab = 0, zoom = 1 }
+	recovery_init()
 
 	// worker de scrub (decode de frame fora da main thread). Tamanho MÁX (720p): um
 	// clipe streaming em Alta entrega frames maiores; alocar no máximo evita realocar
@@ -586,6 +587,7 @@ main :: proc() {
 					play_clip, st.playhead, aa, why)
 			}
 		}
+		recovery_tick() // snapshot estável, incluindo alterações feitas no draw
 		rl.EndDrawing() // sempre: é aqui que o raylib faz o poll de eventos
 		free_all(context.temp_allocator)
 	}
