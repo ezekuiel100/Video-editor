@@ -2792,6 +2792,7 @@ draw_preview :: proc(r: rl.Rectangle) {
 			draw_icon(.Film, fx + fw/2, fy + fh/2, 40, alpha(TEXT, 28))
 		}
 	}
+    cutout_analysis_overlay(g_frame)
 	// guias de alinhamento (centro/bordas do canvas) ao mover um clipe no preview
 	if st.drag == .PreviewMove {
 		gc := alpha(ACCENT, 235)
@@ -3078,7 +3079,7 @@ draw_preview :: proc(r: rl.Rectangle) {
 	// O retângulo de hit SEGUE escala/posição — sem recortar ao `video`, um scale>1
 	// ou py pra baixo cobre a timeline: o clique no playhead virava PreviewMove
 	// (o draw do preview roda ANTES e st.drag != None trava a régua).
-	if !motion_pick_consumed && motion_pick < 0 && !crop_mode && src_preview < 0 && selected >= 0 && selected < nsegs && !seg_audio_like(selected) &&
+	if cutout_pick < 0 && !motion_pick_consumed && motion_pick < 0 && !crop_mode && src_preview < 0 && selected >= 0 && selected < nsegs && !seg_audio_like(selected) &&
 	   seg_on_track_at(segs[selected].track, st.playhead) == selected {
 		m := rl.GetMousePosition()
 		sg := motion_seg_at(segs[selected],st.playhead)

@@ -28,6 +28,7 @@ st: State
 SEG_MOTION_MAX :: MOTION_MAX
 
 Seg :: struct {
+    cutout: Cutout,
     mask: ClipMask, // local clip alpha mask, inherited by copies and history
 
     motion_n: int,
@@ -1502,7 +1503,8 @@ split_seg_at :: proc(a: int, t: f32) -> bool {
 		segs[ri].wobble = segs[a].wobble; segs[ri].wobble_speed = segs[a].wobble_speed
 		segs[ri].fx_bright = segs[a].fx_bright; segs[ri].fx_contrast = segs[a].fx_contrast
 		segs[ri].fx_satur = segs[a].fx_satur; segs[ri].fx_look = segs[a].fx_look
-		segs[ri].mask = segs[a].mask
+		segs[ri].cutout = segs[a].cutout
+        segs[ri].mask = segs[a].mask
 		segs[ri].fx_vignette = segs[a].fx_vignette; segs[ri].fx_temp = segs[a].fx_temp
 	segs[a].dur = off
 	segs[a].fade_out = 0; segs[a].vfout = 0 // o fade preto de saída foi p/ a metade da direita

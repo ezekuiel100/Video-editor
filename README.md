@@ -6,6 +6,24 @@ Editor de vídeo não-linear, escrito em **[Odin](https://odin-lang.org/)** com 
 
 ---
 
+## Recorte de pessoa ou objeto por IA
+
+Selecione um video na timeline e, no inspector **Video**, use **Recortar pessoa / objeto**. O cursor volta ao primeiro quadro do clipe. Clique dentro do alvo para incluir partes; **Shift+clique** marca partes a excluir. Os pontos verdes/vermelhos mostram a selecao. Clique em **Analisar trecho** para acompanhar o contorno ate o fim do clipe. A analise roda em segundo plano, mostra progresso e pode ser cancelada; o resultado anterior permanece ate a nova analise terminar. Para corrigir a selecao inicial, use **Refazer recorte IA** e adicione outros pontos. Para corrigir um trecho posterior, divida o clipe nesse ponto e refaca o recorte na metade direita.
+
+O recorte revela as trilhas inferiores; coloque o novo fundo em uma trilha abaixo. **Inverter recorte** mantem o exterior. **Remover recorte IA** restaura o video. O resultado participa de salvar/abrir, duplicar, dividir, aparar, mudar velocidade e desfazer/refazer. Copiar apenas os ajustes para outra midia nao transfere a segmentacao, pois ela pertence ao video original.
+
+Antes de analisar, escolha a qualidade: **Rapida** usa SAM 2.1 Tiny e mascara de ate 512 pixels; **Detalhada** usa SAM 2.1 Base Plus e mascara de ate 1024 pixels, com maior custo de tempo e cache. A escolha vale para a proxima analise; para melhorar um resultado existente, escolha Detalhada e use Refazer recorte IA. Nos dois modos, a entrada da IA preserva ate 1024 pixels no maior lado antes do processamento, e o contorno recebe antialiasing por cobertura de subpixels em vez de desfoque global. Pontos adicionais no cabelo, roupa e bracos podem ajudar a incluir essas partes; Shift+clique no fundo ajuda a excluir regioes indevidas. O modo Detalhada nao garante recuperar todos os fios de cabelo ou transparencias.
+
+Preparacao em um computador novo: instale Python 3.10+ e execute `powershell -ExecutionPolicy Bypass -File setup-cutout.ps1` na pasta do editor. O motor usa PyTorch e Transformers em `.cutout-runtime`; o primeiro uso de cada qualidade baixa o [SAM 2.1 Tiny](https://huggingface.co/facebook/sam2.1-hiera-tiny) ou [SAM 2.1 Base Plus](https://huggingface.co/facebook/sam2.1-hiera-base-plus), e os seguintes usam o modelo local. Usa CUDA quando disponivel, com preparacao dos quadros na GPU, atencao SDPA e precisao mista BF16 nas placas compativeis; mantem alternativa por CPU. O processamento libera imagens ja codificadas e conserva somente as memorias temporais necessarias ao tracking, para evitar crescimento da memoria da GPU com a duracao do video. O log ao lado de cada cache registra o dispositivo, modelo, dimensoes, tempos de preparacao/analise e pico de memoria CUDA. A versao atual do instalador inclui o script de preparacao, mas nao inclui Python, PyTorch nem os pesos do modelo.
+
+Limites desta primeira versao: mascaras em 15 quadros/s. O video mantem sua resolucao original. Movimentos rapidos, cabelo e oclusoes podem exigir dividir o trecho e refazer a selecao. Pan & Zoom e distorcao nao podem ser combinados com recorte IA na exportacao. Recorte espacial estatico, escala, posicao, rotacao, cor e velocidade sao suportados. As mascaras sao arquivos persistentes em `%LOCALAPPDATA%\OdinVideoEditor\cutout` (ate aproximadamente 4 MB/s no modo Rapida ou 16 MB/s no modo Detalhada); o `.ovp` referencia esses arquivos. Ao mover o projeto para outro computador, refaca a analise. Se o cache faltar, o inspector avisa e a exportacao e bloqueada. Fora do trecho analisado, a mascara mantem o quadro da extremidade. A exportacao continua usando os formatos ja existentes do editor; este recurso nao adiciona um formato de video com alpha.
+
+Validacao adicional com FFmpeg e GPU reais:
+
+```powershell
+odin test src -out:cutout_feature_tests.exe -define:ODIN_TEST_THREADS=1 -define:INVARIANTS=true -define:CUTOUT_INTEGRATION_TEST=true -define:PREVIEW_GPU_TEST=true -define:ODIN_TEST_NAMES=cutout_source_timing_history_split,cutout_export_uses_alpha_and_source_offsets,cutout_ffmpeg_real_alpha,cutout_preview_gpu_alpha
+```
+
 ## Recursos
 
 - **Máscaras por clipe** — selecione um vídeo ou imagem na timeline e abra **Vídeo → Máscara** no inspector. Escolha **Retângulo** ou **Elipse**, ajuste centro, largura, altura e suavidade, ou ative **Inverter** para esconder o interior. Para um círculo, ajuste as dimensões para que a largura e a altura na imagem tenham o mesmo tamanho em pixels. A região escondida revela as trilhas inferiores (ou preto, se não houver fundo). A máscara acompanha o recorte, a posição e a rotação do clipe; funciona na prévia, exportação, salvar/abrir, copiar ajustes, dividir e desfazer/refazer. Esta versão usa formas estáticas, sem desenho livre ou tracking próprio da máscara.

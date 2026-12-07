@@ -62,3 +62,6 @@ Desktop.ini
 .idea/
 *.sublime-project
 *.sublime-workspace
+
+/.cutout-runtime/
+**/__pycache__/

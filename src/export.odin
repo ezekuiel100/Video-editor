@@ -94,7 +94,7 @@ dump_export_cli :: proc() -> bool {
 	}
 	ar_auto = false
 	mpaths := make([dynamic]string, context.temp_allocator)
-	Seg2 :: struct { fields: [OVP_SEG_N]f32 }
+	Seg2 :: struct { fields: [OVP_SEG_N]f32, cutout: Cutout }
 	segd := make([dynamic]Seg2, context.temp_allocator)
 	res_w, res_h := 1920, 1080
 	lnv := 3
@@ -122,6 +122,12 @@ dump_export_cli :: proc() -> bool {
 					li += 1
 				}
 			}
+        case "cutout":
+            mi:=len(toks)>1 ? (strconv.parse_int(toks[1]) or_else -1) : -1
+            if mi<0 || mi>=len(segd) || li>=len(lines) { fmt.eprintln("invalid cutout"); return true }
+            co,valid:=cutout_parse(toks,strings.trim_space(lines[li])); li+=1
+            if !valid { fmt.eprintln("invalid cutout metadata"); return true }
+            segd[mi].cutout=co
 		case "seg":
 			n := len(toks) >= 2 ? (strconv.parse_int(toks[1]) or_else 0) : 0
 			for _ in 0 ..< n {
@@ -158,7 +164,7 @@ dump_export_cli :: proc() -> bool {
 	for s in segd {
 		f := s.fields
 		si := add_seg(int(f[0]), f[2], f[3], f[4], int(f[1]))
-		if si >= 0 do seg_apply_ovp_fields(&segs[si], f)
+		if si >= 0 { seg_apply_ovp_fields(&segs[si], f); segs[si].cutout=s.cutout }
 	}
 	fmt.printfln("proj %dx%d nclips=%d nsegs=%d total=%.3f", proj_w, proj_h, nclips, nsegs, timeline_dur())
 	args, graph, ok := export_build_args(out, false, true)
@@ -1046,7 +1052,8 @@ export_seg_needs_compose :: proc(i: int) -> bool {
 	sg := segs[i]
 	c := &clips[sg.src]
 	if c.is_text do return true
-	if sg.motion_n > 0 do return true
+	if cutout_valid(sg.cutout) do return true
+    if sg.motion_n > 0 do return true
 	if abs(sg.px) > 0.001 || abs(sg.py) > 0.001 || abs(sg.rot) > 0.5 do return true
 	// escala != 100%: o caminho direto encaixa tudo no canvas inteiro (concat_fit W×H) e a
 	// escala sumia do arquivo — menor tem de sobrar borda, maior tem de cortar no overlay
@@ -1411,7 +1418,9 @@ export_build_args :: proc(out: string, gpu: bool, dry := false) -> (args: [dynam
 		}
 	}
 
-	seg_inp: [MAX_SEGS]int
+	cutout_inp: [MAX_SEGS]int
+    for &v in cutout_inp do v = -1
+    seg_inp: [MAX_SEGS]int
 	bulge_xin: [MAX_SEGS]int // input do xmap do bulge (-1 = sem efeito); ymap = bulge_yin
 	bulge_yin: [MAX_SEGS]int
 	bulge_anim: [MAX_SEGS]bool // wobble: mapas são sequência em loop (não 1 frame estático)
@@ -1515,6 +1524,17 @@ export_build_args :: proc(out: string, gpu: bool, dry := false) -> (args: [dynam
 		// EFEITO Distorção: mapas xmap/ymap viram inputs p/ o remap (tamanho segW×segH).
 		// Estático = 1 par (remap repete o frame). Wobble = 1 PERÍODO de mapas em sequência,
 		// consumidos em loop (stream_loop) sincronizados ao vídeo em fps=30.
+        if want_video && cutout_valid(segs[i].cutout) && !c.is_audio && !segs[i].aonly {
+            co:=segs[i].cutout
+            if !dry && !os.exists(cutout_path(co)) {
+                set_toast("Cache do recorte IA ausente. Refaca o recorte antes de exportar."); return nil,"",false
+            }
+            if segs[i].zoom_anim || bulge_active(segs[i]) {
+                set_toast("Recorte IA: desative Pan & Zoom/distorcao antes de exportar"); return nil,"",false
+            }
+            append(&args,"-f","rawvideo","-pixel_format","gray","-video_size",fmt.tprintf("%dx%d",co.w,co.h),"-framerate","15","-i",cutout_path(co))
+            cutout_inp[i]=inp; inp+=1
+        }
 		if want_video && !c.is_audio && !segs[i].aonly && bulge_active(segs[i]) {
 			sg := segs[i]
 			segW, segH := seg_export_dims(i, W, H)
@@ -1655,7 +1675,7 @@ export_build_args :: proc(out: string, gpu: bool, dry := false) -> (args: [dynam
 			// chroma key). No recorte simples o yuv420p evita 4 bytes/pixel + conversão no
 			// overlay — o caminho mais comum (cortar e exportar) saía ~1.5–2× mais lento à toa.
 			_, has_ck := export_chroma_for_seg(i)
-			need_a := op < 0.999 || abs(sg.rot) > 0.5 || fin > 0.01 || fout > 0.01 || sg.vfin > 0.01 || sg.vfout > 0.01 || trans_is_mask(sg.trans_mode) || ghost_out_d[i] > 0.01 || spin_d[i] > 0.01 || flip_d[i] > 0.01 || glitch_d[i] > 0.01 || has_ck || sg.mask.kind > 0
+			need_a := op < 0.999 || abs(sg.rot) > 0.5 || fin > 0.01 || fout > 0.01 || sg.vfin > 0.01 || sg.vfout > 0.01 || trans_is_mask(sg.trans_mode) || ghost_out_d[i] > 0.01 || spin_d[i] > 0.01 || flip_d[i] > 0.01 || glitch_d[i] > 0.01 || has_ck || sg.mask.kind > 0 || cutout_inp[i]>=0
 			pix := need_a ? "rgba" : "yuv420p"
 			// vídeo consome (in_off-hd)..(in_off+dur*sp+tl) — hd=pré-roll, tl=pós-roll do
 			// dissolver; imagem usa o input em loop. setpts posiciona em start2.
@@ -1717,6 +1737,7 @@ export_build_args :: proc(out: string, gpu: bool, dry := false) -> (args: [dynam
 			// depois do rotate=c=none perderia a transparência dos cantos rodados. Aqui o
 			// vídeo ainda é opaco, então a conversão não custa nada; o rotate recria o alpha.
 			export_color_filters(&fb, sg) // eq/hue/negate/vignette
+            if cutout_inp[i]>=0 do cutout_export(&fb,sg.cutout,cutout_inp[i],vc,sg,hd,tl,start2,segW,segH,crx,cry,crw,crh)
 			// CHROMA KEY no segmento (antes do rotate/overlay): o fundo da trilha de baixo
 			// aparece pelos pixels transparentes. Não pode ir no composto da faixa.
 			if ck, ok := export_chroma_for_seg(i); ok {

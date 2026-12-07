@@ -13,6 +13,7 @@ import win "core:sys/windows"
 
 // ---------- update ----------
 update :: proc() {
+    if cutout_update() do return
 	motion_poll()
     motion_pick_consumed = false
     if motion_pick >= 0 {

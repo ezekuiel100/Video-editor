@@ -243,6 +243,7 @@ inspector_controls :: proc(body: rl.Rectangle) -> f32 {
 			inspector_row(7, "Rotação", x, y, w, &sg.rot, -180, 180, 1, 1, "°")
 			y += ROW_STEP + 4
 		}
+        y = cutout_inspector(sg, x, y, w)
         y = inspector_mask(sg, x, y, w)
 		if inspector_group("Recorte", x, y, w, &insp_crop_open, seg_cropped(selected)) {
 			inspector_clear_focus()

@@ -46,6 +46,8 @@ Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortugue
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
+Source: "cutout\*"; DestDir: "{app}\cutout"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "setup-cutout.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "editor.exe";               DestDir: "{app}"; Flags: ignoreversion
 Source: "dist\ffmpeg.exe";          DestDir: "{app}"; Flags: ignoreversion
 Source: "dist\ffprobe.exe";         DestDir: "{app}"; Flags: ignoreversion

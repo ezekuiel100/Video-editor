@@ -62,6 +62,10 @@ uniform float look;     // COR: 0 nenhum | 1 P&B | 2 sépia | 3 inverter
 uniform float vignette; // COR: vinheta 0..1
 uniform float temp;     // COR: temperatura -1(frio)..1(quente)
 uniform vec2  rgb;      // EFEITO: separação RGB (deslocamento em coords de textura; 0 = desligado)
+uniform sampler2D cutoutTex;
+uniform float cutoutEnabled;
+uniform float cutoutInvert;
+uniform vec4 cutoutUV;
 uniform vec4 clipMaskRect; // center xy and full width/height
 uniform vec4 clipMaskOpts; // kind, feather, invert, unused
 uniform float wipeEdge;    // progresso 0..1 da máscara (orgânico / wipe / íris)
@@ -269,6 +273,10 @@ void main() {
     c = clamp(c, 0.0, 1.0);
     if (tNeg > 0.5) c = vec3(1.0) - c;            // NEGATIVO da transição (negate do export)
     float a = src.a * chromaA;
+    if (cutoutEnabled > 0.5) {
+        float alpha = texture(cutoutTex, cutoutUV.xy + clamp(uv,0.0,1.0)*cutoutUV.zw).r;
+        a *= cutoutInvert > 0.5 ? 1.0-alpha : alpha;
+    }
     if (clipMaskOpts.x > 0.5) {
         vec2 q = abs((local - clipMaskRect.xy) * 2.0 / clipMaskRect.zw);
         float d = clipMaskOpts.x < 1.5 ? max(q.x, q.y) : length(q);
@@ -335,7 +343,7 @@ color_active :: proc(sg: Seg) -> bool {
 	       sg.fx_look > 0.5 || sg.fx_vignette > 0.001 || abs(sg.fx_temp) > 0.001
 }
 // qualquer efeito (distorção OU cor) ativo? -> liga o shader no draw
-fx_any :: proc(sg: Seg) -> bool { return bulge_active(sg) || color_active(sg) || sg.mask.kind > 0 }
+fx_any :: proc(sg: Seg) -> bool { return bulge_active(sg) || color_active(sg) || sg.mask.kind > 0 || cutout_valid(sg.cutout) }
 
 // --- modal "Cortar e Ampliar" (estilo NLE): botão na toolbar da timeline abre um
 // modal com o frame do clipe + retângulo arrastável. Reaproveita os campos crop_* do Seg
@@ -1186,9 +1194,11 @@ draw_seg_composited :: proc(i: int, vt, opac_mul, fx, fy, fw, fh: f32, sel_box: 
 		rl.SetShaderValue(bulge_shader, fx_loc_tpix, &tp, .VEC2)
 		rl.SetShaderValue(bulge_shader, fx_loc_tneg, &tn, .FLOAT)
 		rl.BeginShaderMode(bulge_shader)
+        cutout_upload(i, vt, {crx,cry,crw,crh})
 	}
 	rl.DrawTexturePro(tex, src, { ccx, ccy, dw, dh }, { dw/2, dh/2 }, sg.rot + rot_add, tint)
 	if use_fx do rl.EndShaderMode()
+    cutout_markers(i,ccx,ccy,dw,dh,sg.rot+rot_add,crx,cry,crw,crh)
 	if sel_box && i == selected {
 		rad := sg.rot * math.PI/180; cs_ := math.cos(rad); sn := math.sin(rad)
 		hw := dw/2; hh := dh/2

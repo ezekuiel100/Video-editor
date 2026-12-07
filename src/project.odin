@@ -10,6 +10,7 @@ import win "core:sys/windows"
 
 // limpa o projeto atual: fecha todas as mídias, zera timeline e histórico
 clear_project :: proc() {
+    cutout_cancel()
 	motion_cancel()
     motion_pick = -1
 	recovery_document_reset()
@@ -112,6 +113,10 @@ save_project_text :: proc() -> string {
     for i in 0 ..< nsegs {
         if idx[segs[i].src] < 0 do continue
         obj := &segs[i]
+        if cutout_valid(obj.cutout) {
+            co:=obj.cutout
+            fmt.sbprintf(&b,"cutout %d %d %d %d %.6f %d\n%s\n",saved_si,co.w,co.h,co.frames,co.begin,co.invert ? 1 : 0,cutout_path(co))
+        }
         if obj.motion_n > 0 {
             fmt.sbprintf(&b,"segmotion %d %d %.6f\n",saved_si,obj.motion_n,obj.motion_offset)
             for q in obj.motion[:obj.motion_n] do fmt.sbprintf(&b,"%.6f %.6f %.6f\n",q.t,q.x,q.y)
@@ -321,7 +326,7 @@ load_project :: proc(path: string) -> bool {
 	lth: [MAXTRACKS]f32            // alturas de trilha salvas (0 = padrão)
 	lm, ll, lv: [MAXTRACKS]bool    // mute / lock / hide (ausente = tudo false)
 	mpaths := make([dynamic]string, context.temp_allocator)
-	Seg2 :: struct { fields: [OVP_SEG_N]f32, motion: FxSeg, offset: f32 }
+	Seg2 :: struct { fields: [OVP_SEG_N]f32, motion: FxSeg, offset: f32, cutout: Cutout }
 	segd := make([dynamic]Seg2, context.temp_allocator)
 	fxd  := make([dynamic]FxSeg, context.temp_allocator)
 	CueLoad :: struct { mi: int, t0, t1: f32, text: string }
@@ -413,6 +418,13 @@ load_project :: proc(path: string) -> bool {
                 if !(q.t>=0 && q.t<1e7 && abs(q.x)<=1 && abs(q.y)<=1) { malformed=true; break }
                 motion_put(&segd[mi].motion,q)
             }
+        case "cutout":
+            mi:=len(toks)>1 ? (strconv.parse_int(toks[1]) or_else -1) : -1
+            if len(toks)!=7 || mi<0 || mi>=len(segd) || li>=len(lines) { malformed=true; break }
+            cp:=strings.trim_space(lines[li]); li+=1
+            co,ok:=cutout_parse(toks,cp)
+            if !ok { malformed=true; break }
+            segd[mi].cutout=co
         case "motion":
             mi := len(toks) > 1 ? (strconv.parse_int(toks[1]) or_else -1) : -1
             count := len(toks) > 2 ? (strconv.parse_int(toks[2]) or_else -1) : -1
@@ -517,6 +529,7 @@ load_project :: proc(path: string) -> bool {
 		si := add_seg(int(f[0]), f[2], f[3], f[4], ltr)
 		if si < 0 do continue
 		seg_apply_ovp_fields(&segs[si], f)
+        segs[si].cutout=s.cutout
         segs[si].motion=s.motion.motion; segs[si].motion_n=s.motion.motion_n; segs[si].motion_offset=s.offset
 	}
 	for f in fxd { if nfx < MAX_FX { fxsegs[nfx] = f; nfx += 1 } } // clipes de efeito da faixa

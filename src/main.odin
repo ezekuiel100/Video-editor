@@ -475,6 +475,10 @@ main :: proc() {
 	bulge_shader = rl.LoadShaderFromMemory(nil, bulge_shader_source())
 	bulge_ok = bulge_shader.id != 0
 	if bulge_ok {
+        cutout_loc_tex = rl.GetShaderLocation(bulge_shader, "cutoutTex")
+        cutout_loc_enabled = rl.GetShaderLocation(bulge_shader, "cutoutEnabled")
+        cutout_loc_uv = rl.GetShaderLocation(bulge_shader, "cutoutUV")
+        cutout_loc_invert = rl.GetShaderLocation(bulge_shader, "cutoutInvert")
         mask_loc_rect = rl.GetShaderLocation(bulge_shader, "clipMaskRect")
         mask_loc_opts = rl.GetShaderLocation(bulge_shader, "clipMaskOpts")
 		bulge_loc_uv0      = rl.GetShaderLocation(bulge_shader, "uv0")
