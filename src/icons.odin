@@ -11,7 +11,7 @@ import "core:math"
 // accent quando ligado. Ícone novo = um caso novo aqui, na mesma grade.
 
 Icon :: enum {
-	Undo, Redo, Trash, Scissors, Crop, Silence, Captions, CloseGap, Magnet,
+	Undo, Redo, Trash, Scissors, Crop, Silence, Captions, CloseGap, Magnet, Tracking,
 	Volume, VolumeMute, Camera, Fullscreen, ExitFullscreen, TallPreview,
 	Play, Pause, SkipBack, SkipForward, StepBack, StepForward,
 	Film, Music, Folder,
@@ -118,7 +118,11 @@ draw_icon :: proc(kind: Icon, cx, cy, size: f32, col: rl.Color) {
 		line(p, 12, 3, 12, 5)
 		line(p, 12, 11, 12, 13)
 		line(p, 12, 19, 12, 21)
-	case .Magnet: // ímã em U com os polos marcados
+	case .Tracking:
+        circle(p,12,12,6)
+        line(p,12,2,12,6); line(p,12,18,12,22)
+        line(p,2,12,6,12); line(p,18,12,22,12)
+    case .Magnet: // ímã em U com os polos marcados
 		line(p, 5, 2, 5, 13)
 		arc(p, 12, 13, 7, 0, 180)
 		line(p, 19, 13, 19, 2)

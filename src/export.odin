@@ -1046,6 +1046,7 @@ export_seg_needs_compose :: proc(i: int) -> bool {
 	sg := segs[i]
 	c := &clips[sg.src]
 	if c.is_text do return true
+	if sg.motion_n > 0 do return true
 	if abs(sg.px) > 0.001 || abs(sg.py) > 0.001 || abs(sg.rot) > 0.5 do return true
 	// escala != 100%: o caminho direto encaixa tudo no canvas inteiro (concat_fit W×H) e a
 	// escala sumia do arquivo — menor tem de sobrar borda, maior tem de cortar no overlay
@@ -1636,6 +1637,7 @@ export_build_args :: proc(out: string, gpu: bool, dry := false) -> (args: [dynam
 				fmt.sbprintf(&fb, "[v%d];", vc)
 				nb := fmt.tprintf("c%d", vc)
 				ox, oy := export_overlay_xy(0, 0, slide_in_dx[i], slide_in_dy[i], slide_in_t0[i], slide_in_d[i], slide_out_dx[i], slide_out_dy[i], slide_out_t0[i], slide_out_d[i])
+				ox, oy = motion_seg_export(sg, ox, oy)
 				ox, oy = export_shake_xy(ox, oy, shake_t0[i], shake_d[i])
 				en := export_overlay_enable(start2, tend, edit_in_mode[i], edit_in_t0[i], edit_in_d[i], edit_out_mode[i], edit_out_t0[i], edit_out_d[i])
 				fmt.sbprintf(&fb, "[%s][v%d]overlay=x='%s':y='%s':enable='%s':eof_action=pass[%s];",
@@ -1761,6 +1763,7 @@ export_build_args :: proc(out: string, gpu: bool, dry := false) -> (args: [dynam
 			fmt.sbprintf(&fb, "[v%d];", vc)
 			nb := fmt.tprintf("c%d", vc)
 			ox, oy := export_overlay_xy(sg.px, sg.py, slide_in_dx[i], slide_in_dy[i], slide_in_t0[i], slide_in_d[i], slide_out_dx[i], slide_out_dy[i], slide_out_t0[i], slide_out_d[i])
+			ox, oy = motion_seg_export(sg, ox, oy)
 			ox, oy = export_shake_xy(ox, oy, shake_t0[i], shake_d[i])
 			en := export_overlay_enable(start2, tend, edit_in_mode[i], edit_in_t0[i], edit_in_d[i], edit_out_mode[i], edit_out_t0[i], edit_out_d[i])
 			fmt.sbprintf(&fb, "[%s][v%d]overlay=x='%s':y='%s':enable='%s':eof_action=pass[%s];",

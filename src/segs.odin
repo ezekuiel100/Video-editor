@@ -25,7 +25,13 @@ st: State
 // e recorta um trecho dela (in_off..in_off+dur). Vários segmentos podem apontar
 // para a mesma fonte — é isso que permite cortar/dividir um clipe sem duplicar
 // decode, áudio ou textura (tudo continua na fonte).
+SEG_MOTION_MAX :: MOTION_MAX
+
 Seg :: struct {
+    motion_n: int,
+    motion: [SEG_MOTION_MAX]MotionKey, // displacement relative to px/py
+    motion_offset: f32, // trim/split time offset
+
 	src:    int, // índice da mídia-fonte em clips[]
 	track:  int, // trilha (0 = base/V1 embaixo; maior = por cima — vence no preview)
 	start:  f32, // tempo na timeline onde o segmento começa (s)
@@ -326,7 +332,8 @@ fx_marked:   [MAX_FX]bool // seleção múltipla (Ctrl/Shift+clique, marquee); m
 // trilha removida (track_row negativo = desenhado sobre a régua e inalcançável)
 Snapshot :: struct {
 	texts: [dynamic]Text_History_State, // dono; mover entre pilhas, não duplicar ponteiros
-	segs: [MAX_SEGS]Seg, nsegs: int, fxsegs: [MAX_FX]FxSeg, nfx: int, nv, na: int,
+	// Owned slices keep large motion trajectories off the Windows thread stack.
+	segs: []Seg, nsegs: int, fxsegs: []FxSeg, nfx: int, nv, na: int,
 	// flags da TRILHA: sem elas, silenciar/bloquear/ocultar não desfaz e some ao reabrir
 	muted, locked, hidden: [MAXTRACKS]bool,
 }
@@ -1468,6 +1475,8 @@ split_seg_at :: proc(a: int, t: f32) -> bool {
 	segs[ri].vol = segs[a].vol; segs[ri].muted = segs[a].muted
 	segs[ri].fade_in = 0; segs[ri].fade_out = segs[a].fade_out
 	segs[ri].scale = segs[a].scale; segs[ri].px = segs[a].px; segs[ri].py = segs[a].py // transform herdado
+	segs[ri].motion = segs[a].motion; segs[ri].motion_n = segs[a].motion_n
+    segs[ri].motion_offset = segs[a].motion_offset + off
 	segs[ri].rot = segs[a].rot; segs[ri].opacity = segs[a].opacity; segs[ri].speed = segs[a].speed
 		segs[ri].crop_x = segs[a].crop_x; segs[ri].crop_y = segs[a].crop_y // RECORTE herdado pelas 2 metades
 		segs[ri].crop_w = segs[a].crop_w; segs[ri].crop_h = segs[a].crop_h // (senão a direita perdia o recorte)
@@ -1907,13 +1916,15 @@ seg_run_last :: proc(a: int) -> int {
 // ---------- undo/redo ----------
 snap_now :: proc() -> Snapshot {
 	s: Snapshot
-	s.segs = segs; s.nsegs = nsegs; s.fxsegs = fxsegs; s.nfx = nfx; s.nv = g_nv; s.na = g_na
+	s.segs = make([]Seg,nsegs); copy(s.segs,segs[:nsegs]); s.nsegs = nsegs
+    s.fxsegs = make([]FxSeg,nfx); copy(s.fxsegs,fxsegs[:nfx]); s.nfx = nfx; s.nv = g_nv; s.na = g_na
 	s.muted = track_muted; s.locked = track_locked; s.hidden = track_hidden
 	s.texts = text_history_capture()
 	return s
 }
 snap_apply :: proc(s: Snapshot) {
-	segs = s.segs; nsegs = s.nsegs; fxsegs = s.fxsegs; nfx = s.nfx; g_nv = s.nv; g_na = s.na
+	segs = {}; copy(segs[:],s.segs); nsegs = s.nsegs
+    fxsegs = {}; copy(fxsegs[:],s.fxsegs); nfx = s.nfx; g_nv = s.nv; g_na = s.na
 	track_muted = s.muted; track_locked = s.locked; track_hidden = s.hidden
 	text_history_apply(s.texts[:])
 }
@@ -1924,7 +1935,7 @@ snap_eq :: proc(s: Snapshot) -> bool {
 	if s.muted != track_muted || s.locked != track_locked || s.hidden != track_hidden do return false
 	return text_history_matches(s.texts[:])
 }
-snap_free :: proc(s: ^Snapshot) { text_history_free(&s.texts); s^ = {} }
+snap_free :: proc(s: ^Snapshot) { text_history_free(&s.texts); delete(s.segs); delete(s.fxsegs); s^ = {} }
 clear_history_stack :: proc(stack: ^[MAX_UNDO]Snapshot, top: ^int) {
 	for i in 0 ..< top^ do snap_free(&stack[i])
 	top^ = 0

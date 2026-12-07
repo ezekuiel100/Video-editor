@@ -946,7 +946,8 @@ fx_region_local :: proc(e: FxSeg, fx, fy, fw, fh, ccx, ccy, dw, dh: f32) -> (cx,
 
 draw_seg_composited :: proc(i: int, vt, opac_mul, fx, fy, fw, fh: f32, sel_box: bool, wipe_edge: f32 = 0, wipe_feather: f32 = 0, wipe_inv: f32 = 0, wipe_kind: f32 = 0, off_x: f32 = 0, off_y: f32 = 0, scl_mul: f32 = 1, rot_add: f32 = 0, sx_mul: f32 = 1, glitch: f32 = 0, tblur: f32 = 0, tpix: f32 = 0, tneg := false) {
 	c := seg_src(i)
-	sg := segs[i]
+	if motion_pick == i do return // expose the underlying tracking target
+	sg := motion_seg_at(segs[i],vt)
 	// fade preto (rampa de opacidade) — só na região NORMAL do clipe (não no lead-in de dissolver)
 	bfade := f32(1)
 	if vt >= sg.start {

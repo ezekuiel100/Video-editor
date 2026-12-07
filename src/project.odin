@@ -11,6 +11,7 @@ import win "core:sys/windows"
 // limpa o projeto atual: fecha todas as mídias, zera timeline e histórico
 clear_project :: proc() {
 	motion_cancel()
+    motion_pick = -1
 	recovery_document_reset()
 	st.playing = false; play_clip = -1; src_preview = -1
 	// zerar nclips faz o import_media voltar a distribuir os slots 0,1,2...: um pedido de
@@ -107,6 +108,16 @@ save_project_text :: proc() -> string {
 		fmt.sbprintf(&b, "%d %d %.4f %.4f %.4f %.4f %d %.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f %d %.4f %.4f %.4f %.4f %d %.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f %d\n",
 			idx[s.src], s.track, s.start, s.in_off, s.dur, s.vol, s.muted ? 1 : 0, s.fade_in, s.fade_out, s.scale, s.px, s.py, s.rot, s.opacity, s.speed <= 0 ? 1 : s.speed, s.trans, s.vfin, s.vfout, s.crop_x, s.crop_y, s.crop_w, s.crop_h, s.zoom_anim ? 1 : 0, s.crop2_x, s.crop2_y, s.crop2_w, s.crop2_h, s.aonly ? 1 : 0, s.fx_bright, s.fx_contrast, s.fx_satur, s.fx_look, s.fx_vignette, s.fx_temp, s.bulge, s.bulge_x, s.bulge_y, s.bulge_r, s.wobble, s.wobble_speed, s.trans_mode)
 	}
+    saved_si := 0
+    for i in 0 ..< nsegs {
+        if idx[segs[i].src] < 0 do continue
+        obj := &segs[i]
+        if obj.motion_n > 0 {
+            fmt.sbprintf(&b,"segmotion %d %d %.6f\n",saved_si,obj.motion_n,obj.motion_offset)
+            for q in obj.motion[:obj.motion_n] do fmt.sbprintf(&b,"%.6f %.6f %.6f\n",q.t,q.x,q.y)
+        }
+        saved_si += 1
+    }
 	// LAYOUT do editor: divisórias (frações da janela) + altura de cada trilha. Não afeta o
 	// vídeo exportado, mas o usuário monta o espaço de trabalho e espera reencontrá-lo.
 	// Chaves novas: projetos antigos simplesmente não as têm e caem nos padrões (o switch do
@@ -309,7 +320,7 @@ load_project :: proc(path: string) -> bool {
 	lth: [MAXTRACKS]f32            // alturas de trilha salvas (0 = padrão)
 	lm, ll, lv: [MAXTRACKS]bool    // mute / lock / hide (ausente = tudo false)
 	mpaths := make([dynamic]string, context.temp_allocator)
-	Seg2 :: struct { fields: [OVP_SEG_N]f32 }
+	Seg2 :: struct { fields: [OVP_SEG_N]f32, motion: FxSeg, offset: f32 }
 	segd := make([dynamic]Seg2, context.temp_allocator)
 	fxd  := make([dynamic]FxSeg, context.temp_allocator)
 	CueLoad :: struct { mi: int, t0, t1: f32, text: string }
@@ -388,6 +399,19 @@ load_project :: proc(path: string) -> bool {
 				body := strings.trim_space(rest[sp2 + 1:])
 				if body != "" do append(&cueload, CueLoad{ mi, t0, t1, body })
 			}
+        case "segmotion":
+            mi := len(toks)>1 ? (strconv.parse_int(toks[1]) or_else -1) : -1
+            count := len(toks)>2 ? (strconv.parse_int(toks[2]) or_else -1) : -1
+            offset := len(toks)>3 ? (strconv.parse_f32(toks[3]) or_else -1) : -1
+            if len(toks)!=4 || mi<0 || mi>=len(segd) || count<0 || count>SEG_MOTION_MAX || li+count>len(lines) || !(abs(offset)<1e7) { malformed=true; break }
+            segd[mi].offset=offset
+            for _ in 0 ..< count {
+                ft := strings.fields(strings.trim_space(lines[li]),context.temp_allocator); li+=1
+                if len(ft)!=3 { malformed=true; break }
+                q := MotionKey{strconv.parse_f32(ft[0]) or_else -1,strconv.parse_f32(ft[1]) or_else 9,strconv.parse_f32(ft[2]) or_else 9}
+                if !(q.t>=0 && q.t<1e7 && abs(q.x)<=1 && abs(q.y)<=1) { malformed=true; break }
+                motion_put(&segd[mi].motion,q)
+            }
         case "motion":
             mi := len(toks) > 1 ? (strconv.parse_int(toks[1]) or_else -1) : -1
             count := len(toks) > 2 ? (strconv.parse_int(toks[2]) or_else -1) : -1
@@ -492,6 +516,7 @@ load_project :: proc(path: string) -> bool {
 		si := add_seg(int(f[0]), f[2], f[3], f[4], ltr)
 		if si < 0 do continue
 		seg_apply_ovp_fields(&segs[si], f)
+        segs[si].motion=s.motion.motion; segs[si].motion_n=s.motion.motion_n; segs[si].motion_offset=s.offset
 	}
 	for f in fxd { if nfx < MAX_FX { fxsegs[nfx] = f; nfx += 1 } } // clipes de efeito da faixa
 	// restaura a contagem de trilhas: do arquivo se houver, senão o suficiente p/ mostrar tudo

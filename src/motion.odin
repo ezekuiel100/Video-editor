@@ -147,15 +147,24 @@ motion_cancel :: proc() {
     if motion_job != nil do TerminateJobObject(motion_job, 1)
 }
 
-motion_start :: proc() {
-    if motion_thr != nil || fx_sel < 0 || fx_sel >= nfx do return
-    e := fxsegs[fx_sel]
+motion_start :: proc(target: int = -1, x: f32 = 0, y: f32 = 0) {
+    if motion_thr != nil do return
+    e: FxSeg
+    if target >= 0 {
+        if !motion_object_ok(target) do return
+        obj := segs[target]
+        e = FxSeg{start=obj.start,dur=obj.dur,track=obj.track,cx=x,cy=y,radius=0.10}
+    } else {
+        if fx_sel < 0 || fx_sel >= nfx do return
+        e = fxsegs[fx_sel]
+    }
     if track_locked[e.track] { set_toast("Trilha bloqueada"); return }
     t := st.playhead
     if t < e.start || t >= e.start+e.dur { set_toast("Posicione o cursor dentro do efeito"); return }
     si := -1
     for i in 0 ..< nsegs {
         s := segs[i]
+        if target >= 0 && s.track >= e.track do continue
         if !seg_ready(i) || s.aonly || is_audio_track(s.track) || track_hidden[s.track] || s.track > e.track do continue
         if t < s.start || t >= s.start+s.dur do continue
         if si < 0 || s.track >= segs[si].track do si = i
@@ -163,9 +172,11 @@ motion_start :: proc() {
     if si < 0 { set_toast("Nenhum video sob a regiao"); return }
     s := segs[si]; c := seg_src(si)
     if c.is_img || c.is_text || c.is_caps || c.is_audio { set_toast("Selecione uma regiao sobre um video"); return }
-    if seg_cropped(si) || s.zoom_anim || s.rot != 0 || s.px != 0 || s.py != 0 || (s.scale != 0 && s.scale != 1) || s.bulge != 0 {
+    if seg_cropped(si) || s.zoom_anim || s.rot != 0 || s.px != 0 || s.py != 0 || (s.scale != 0 && s.scale != 1) || s.bulge != 0 || s.motion_n > 0 {
         set_toast("Rastreamento: use video sem transformacao ou recorte"); return
     }
+    motion_target = target
+    if target >= 0 do motion_object_original = segs[target]
     motion_original = e; motion_result = e; motion_segment = s
     motion_idx = fx_sel; motion_si = si
     motion_begin = t
@@ -255,11 +266,23 @@ motion_poll :: proc() {
     if motion_job != nil { win.CloseHandle(motion_job); motion_job = nil }
     delete(motion_path); motion_path = ""
     if intrinsics.atomic_load(&motion_stop) { set_toast("Rastreamento cancelado"); return }
-    if motion_idx >= nfx || motion_si >= nsegs || fxsegs[motion_idx] != motion_original || segs[motion_si] != motion_segment {
+    if motion_si >= nsegs || segs[motion_si] != motion_segment ||
+       (motion_target < 0 && (motion_idx >= nfx || fxsegs[motion_idx] != motion_original)) ||
+       (motion_target >= 0 && (motion_target >= nsegs || segs[motion_target] != motion_object_original)) {
         set_toast("Projeto alterado; rastreamento descartado"); return
     }
     if motion_frames < 2 { set_toast("Nao foi possivel rastrear. Escolha uma regiao com detalhes."); return }
-    fxsegs[motion_idx] = motion_result; dirty = true
+    if motion_target >= 0 {
+        obj := &segs[motion_target]
+        first := motion_result.motion[0]
+        obj.px = first.x; obj.py = first.y; obj.motion_offset = 0
+        obj.motion_n = min(SEG_MOTION_MAX,motion_result.motion_n)
+        for i in 0 ..< obj.motion_n {
+            q := motion_result.motion[i*(motion_result.motion_n-1)/(obj.motion_n-1)]
+            obj.motion[i] = {q.t,q.x-first.x,q.y-first.y}
+        }
+    } else { fxsegs[motion_idx] = motion_result }
+    dirty = true
     st.playing = false
     st.playhead = motion_result.start + motion_result.motion[motion_result.motion_n-1].t
     if motion_lost {
@@ -290,4 +313,52 @@ motion_export :: proc(fb: ^strings.Builder, e: FxSeg, k, w, h: int) {
     r := clamp(e.amount,0,1)*0.10*f32(min(w,h))
     mw := min(w,320); mh := max(2,int(f32(mw)*f32(h)/f32(w)))
     fmt.sbprintf(fb,"split[mtA%d][mtB%d];[mtB%d]boxblur=lr=%.1f:lp=3:cr=%.1f:cp=3,format=rgba,split[mtR%d][mtW%d];[mtW%d]scale=%d:%d,format=gray,geq=lum='255*(%s)',scale=%d:%d,format=gray[mtM%d];[mtR%d][mtM%d]alphamerge[mtC%d];[mtA%d][mtC%d]overlay=0:0", k,k,k,r,r/2,k,k,k,mw,mh,mask,w,h,k,k,k,k,k,k)
+}
+
+
+motion_target: int = -1
+motion_object_original: Seg
+motion_pick: int = -1
+motion_pick_consumed: bool
+
+motion_object_ok :: proc(i: int) -> bool {
+    if i < 0 || i >= nsegs || !seg_ready(i) || seg_audio_like(i) do return false
+    return !track_locked[segs[i].track] && (seg_src(i).is_img || seg_src(i).is_text)
+}
+
+motion_arm :: proc() {
+    if motion_thr != nil { motion_cancel(); return }
+    if motion_pick >= 0 { motion_pick = -1; return }
+    if !motion_object_ok(selected) { set_toast("Selecione uma imagem ou texto sobre o video"); return }
+    if st.playhead < segs[selected].start || st.playhead >= segs[selected].start+segs[selected].dur {
+        set_toast("Posicione o cursor dentro da imagem ou texto"); return
+    }
+    motion_pick = selected; st.playing = false; src_preview = -1; crop_mode = false
+    set_toast("Clique no ponto do video a acompanhar. Esc cancela.")
+}
+
+motion_seg_at :: proc(s: Seg, time: f32) -> Seg {
+    r := s
+    if s.motion_n == 0 do return r
+    e := FxSeg{start=s.start-s.motion_offset,motion_n=s.motion_n}
+    e.motion=s.motion
+    pos := motion_at(e,time)
+    r.px += pos.cx; r.py += pos.cy
+    return r
+}
+
+motion_seg_remove :: proc(i: int) {
+    if !motion_object_ok(i) do return
+    pos := motion_seg_at(segs[i],st.playhead)
+    segs[i].px=pos.px; segs[i].py=pos.py; segs[i].motion_n=0; segs[i].motion_offset=0
+    dirty=true
+}
+
+motion_seg_export :: proc(s: Seg, ox,oy: string) -> (string,string) {
+    if s.motion_n == 0 do return ox,oy
+    e := FxSeg{start=s.start-s.motion_offset,motion_n=s.motion_n}
+    e.motion=s.motion
+    x,_ := strings.replace_all(motion_expr(&e,0,0,e.motion_n-1),"T","t",context.temp_allocator)
+    y,_ := strings.replace_all(motion_expr(&e,1,0,e.motion_n-1),"T","t",context.temp_allocator)
+    return fmt.tprintf("%s+((%s)-0.5)*main_w",ox,x),fmt.tprintf("%s+((%s)-0.5)*main_h",oy,y)
 }

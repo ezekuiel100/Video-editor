@@ -14,6 +14,15 @@ import win "core:sys/windows"
 // ---------- update ----------
 update :: proc() {
 	motion_poll()
+    motion_pick_consumed = false
+    if motion_pick >= 0 {
+        if modal != .None || selected != motion_pick || !motion_object_ok(motion_pick) || rl.IsKeyPressed(.ESCAPE) { motion_pick = -1 }
+        else if rl.IsMouseButtonPressed(.LEFT) && rl.CheckCollisionPointRec(rl.GetMousePosition(),g_frame) && !rl.CheckCollisionPointRec(rl.GetMousePosition(),g_insp_card) && g_frame.width > 0 && g_frame.height > 0 {
+            m := rl.GetMousePosition(); target := motion_pick; motion_pick = -1; motion_pick_consumed = true
+            motion_start(target,(m.x-g_frame.x)/g_frame.width-0.5,(m.y-g_frame.y)/g_frame.height-0.5)
+            return
+        }
+    }
 	// Recuperação de startup: não deixa drop/import/atalhos alterar o projeto atrás.
 	if modal == .Recovery {
 		rl.SetTargetFPS(30)
@@ -463,6 +472,7 @@ update :: proc() {
 			// mesmo frame. in_off não significa nada nessas mídias (seg_src_span ignora).
 			if src.is_img || src.is_text do sg.in_off = 0
 			else                         do sg.in_off += (new_start - sg.start) * spd
+			sg.motion_offset += new_start-sg.start
 			sg.start = new_start
 			sg.dur = old_end - new_start
 		} else { // aparar a borda direita (mantém o início fixo)
@@ -528,7 +538,8 @@ update :: proc() {
 		if      abs(py)               < T { py = 0;          g_ph_y = g_frame.y + g_frame.height/2 }
 		else if abs(py - (-0.5+hhf))  < T { py = -0.5+hhf;   g_ph_y = g_frame.y }
 		else if abs(py - ( 0.5-hhf))  < T { py =  0.5-hhf;   g_ph_y = g_frame.y + g_frame.height }
-		sg.px = px; sg.py = py
+		pos := motion_seg_at(sg^,st.playhead)
+        sg.px = px-(pos.px-sg.px); sg.py = py-(pos.py-sg.py)
 	} else if st.drag == .FxCenter && drag_clip >= 0 && drag_clip < nsegs && g_frame.width > 0 {
 		sg := &segs[drag_clip] // arrastar o centro da distorção: mouse -> bulge_x/bulge_y (local)
 		s := sg.scale <= 0 ? f32(1) : sg.scale

@@ -2990,11 +2990,21 @@ draw_preview :: proc(r: rl.Rectangle) {
 
 	// ALÇA do CENTRO da distorção: na aba Efeitos, com o efeito ativo, desenha um alvo
 	// arrastável (+ anel do raio) sobre o preview p/ posicionar o centro sem os sliders.
+    if motion_pick >= 0 {
+        txt("Clique no alvo do video | Esc cancela",g_frame.x+10,g_frame.y+10,FS_MD,ACCENT)
+        m := rl.GetMousePosition()
+        if rl.CheckCollisionPointRec(m,g_frame) {
+            rl.DrawCircleLines(i32(m.x),i32(m.y),g_frame.height*0.085,ACCENT)
+            rl.DrawLineEx({m.x-9,m.y},{m.x+9,m.y},2,ACCENT)
+            rl.DrawLineEx({m.x,m.y-9},{m.x,m.y+9},2,ACCENT)
+        }
+    }
+
 	if !crop_mode && src_preview < 0 && st.active_tab == 2 && selected >= 0 && selected < nsegs &&
 	   !seg_audio_like(selected) && !seg_src(selected).is_text && bulge_active(segs[selected]) &&
 	   seg_on_track_at(segs[selected].track, st.playhead) == selected && g_frame.width > 0 {
 		m := rl.GetMousePosition()
-		sg := segs[selected]
+		sg := motion_seg_at(segs[selected],st.playhead)
 		s := sg.scale <= 0 ? f32(1) : sg.scale
 		ccx := g_frame.x + g_frame.width/2 + sg.px*g_frame.width
 		ccy := g_frame.y + g_frame.height/2 + sg.py*g_frame.height
@@ -3068,10 +3078,10 @@ draw_preview :: proc(r: rl.Rectangle) {
 	// O retângulo de hit SEGUE escala/posição — sem recortar ao `video`, um scale>1
 	// ou py pra baixo cobre a timeline: o clique no playhead virava PreviewMove
 	// (o draw do preview roda ANTES e st.drag != None trava a régua).
-	if !crop_mode && src_preview < 0 && selected >= 0 && selected < nsegs && !seg_audio_like(selected) &&
+	if !motion_pick_consumed && motion_pick < 0 && !crop_mode && src_preview < 0 && selected >= 0 && selected < nsegs && !seg_audio_like(selected) &&
 	   seg_on_track_at(segs[selected].track, st.playhead) == selected {
 		m := rl.GetMousePosition()
-		sg := segs[selected]
+		sg := motion_seg_at(segs[selected],st.playhead)
 		s := sg.scale <= 0 ? 1 : sg.scale
 		ccx := g_frame.x + g_frame.width/2 + sg.px*g_frame.width
 		ccy := g_frame.y + g_frame.height/2 + sg.py*g_frame.height
@@ -3079,7 +3089,7 @@ draw_preview :: proc(r: rl.Rectangle) {
 		inside := abs(m.x-ccx) <= hw && abs(m.y-ccy) <= hh
 		if inside && rl.CheckCollisionPointRec(m, video) && !rl.CheckCollisionPointRec(m, g_insp_card) && st.drag == .None && ui_slider_active == -1 &&
 		   rl.IsMouseButtonPressed(.LEFT) && !ctx_open && !ctx_ate && !md_split_drag && !tl_split_drag {
-			st.drag = .PreviewMove; drag_clip = selected; prev_grab = { m.x-ccx, m.y-ccy }
+			st.playing = false; st.drag = .PreviewMove; drag_clip = selected; prev_grab = { m.x-ccx, m.y-ccy }
 		}
 	}
 }

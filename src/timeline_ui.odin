@@ -177,6 +177,8 @@ draw_timeline :: proc(r: rl.Rectangle) {
 	// timeline magnética: clipes da trilha colam (atalho M)
 	if tool(&ix, ty, .Magnet, magnetic ? "Timeline magnética (ligada)" : "Timeline magnética (M)", true, magnetic) do set_magnetic(!magnetic)
 
+    if tool(&ix, ty, .Tracking, motion_thr != nil ? "Cancelar motion tracking" : "Motion tracking: selecione imagem/texto e escolha o alvo", motion_thr != nil || motion_object_ok(selected), motion_pick >= 0 || motion_thr != nil) do motion_arm()
+
 	view_w := r.width - f32(LANE_X)
 	g_view_w = view_w // guardado p/ o atalho F (ajustar à janela), tratado no update
 	// botão "Ajustar": enquadra todo o conteúdo na janela (atalho F)

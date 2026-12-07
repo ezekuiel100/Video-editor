@@ -196,3 +196,11 @@ O formato de projeto `.ovp` guarda a proporção do canvas, os caminhos das míd
 ### Posicionar com o teclado
 
 Selecione o clipe na timeline e clique na imagem do player. As setas movem a imagem em 1 pixel da resolução de saída; Shift + seta move 10 pixels. Segurar a tecla repete o movimento. Ctrl+Z desfaz o movimento depois de soltar a seta. Clique na timeline para voltar a usar as setas para navegar pelos frames.
+
+### Motion tracking de imagens e texto
+
+Coloque uma imagem (por exemplo, um PNG transparente) ou texto em uma trilha acima do video. Selecione o clipe e posicione o cursor no inicio do trecho desejado. Clique no icone de alvo ao lado do ima na barra da timeline, ou em **Motion tracking: escolher alvo** no inspector. A imagem fica oculta durante a escolha para permitir clicar no ponto do video; Esc cancela.
+
+Ao concluir, o centro do objeto acompanha o ponto escolhido. Arraste a imagem para ajustar seu deslocamento em relacao ao alvo. O inspector permite cancelar a analise e remover o tracking, mantendo a posicao atual. Escolher outro alvo substitui a trajetoria anterior. A trajetoria funciona no preview e na exportacao, e acompanha salvar/abrir, copiar, dividir, aparar e desfazer/refazer.
+
+O tracking anima a posicao, sem alterar automaticamente a escala ou rotacao do objeto. A analise usa o video original da trilha inferior, sem transformacoes ou recorte, e termina no proximo corte ou fim do trecho. Em perda persistente do alvo, o resultado e indicado como parcial. Sao analisados 15 quadros/s e armazenados ate 451 pontos, com interpolacao entre eles.
