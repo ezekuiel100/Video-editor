@@ -16,6 +16,14 @@
 #define MyAppPublisher "ezekuiel100"
 #define MyAppExeName "editor.exe"
 
+; Never emit an installer which silently omits AI runtime/models.
+#if !FileExists("dist\cutout-bundle\bundle.json") || !FileExists("dist\cutout-bundle\cutout-runtime\python.exe")
+  #error "Run fetch-cutout.ps1 to prepare and verify the offline AI bundle."
+#endif
+#if !FileExists("dist\cutout-bundle\cutout\models\fast\model.safetensors") || !FileExists("dist\cutout-bundle\cutout\models\detailed\model.safetensors")
+  #error "Both SAM2 checkpoints are required. Run fetch-cutout.ps1."
+#endif
+
 [Setup]
 ; AppId identifica o app para atualizações/desinstalação — NÃO mude entre versões.
 AppId={{A7E4C1F2-3B6D-4E8A-9C2F-1D5B7E9A0C34}
@@ -32,6 +40,12 @@ OutputDir=dist\Output
 OutputBaseFilename=EditorDeVideo-Setup
 Compression=lzma2/max
 SolidCompression=yes
+LZMANumBlockThreads=4
+LZMABlockSize=65536
+LZMAUseSeparateProcess=yes
+; CUDA + modelos podem ultrapassar o limite de um unico arquivo do Setup.
+DiskSpanning=yes
+DiskSliceSize=2000000000
 WizardStyle=modern
 ; Ícone do próprio instalador (o atalho e o .exe usam o ícone embutido no editor.exe).
 SetupIconFile=icon.ico
@@ -46,8 +60,10 @@ Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortugue
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "cutout\*"; DestDir: "{app}\cutout"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "setup-cutout.ps1"; DestDir: "{app}"; Flags: ignoreversion
+Source: "dist\cutout-bundle\cutout\*"; DestDir: "{app}\cutout"; Excludes: "__pycache__\*,*.pyc"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "dist\cutout-bundle\cutout-runtime\*"; DestDir: "{app}\cutout-runtime"; Excludes: "__pycache__\*,*.pyc"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "dist\cutout-bundle\bundle.json"; DestDir: "{app}\cutout"; Flags: ignoreversion
+Source: "dist\VC_redist.x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall
 Source: "editor.exe";               DestDir: "{app}"; Flags: ignoreversion
 Source: "dist\ffmpeg.exe";          DestDir: "{app}"; Flags: ignoreversion
 Source: "dist\ffprobe.exe";         DestDir: "{app}"; Flags: ignoreversion
@@ -64,4 +80,5 @@ Name: "{group}\Desinstalar {#MyAppName}";   Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}";         Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
+Filename: "{tmp}\VC_redist.x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Preparando bibliotecas do motor de IA..."; Flags: waituntilterminated
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall skipifsilent

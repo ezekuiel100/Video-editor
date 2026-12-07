@@ -69,6 +69,9 @@ when #config(CUTOUT_MODEL_TEST,false) {
         t_reset(); defer history_clear()
         previous_dir:=EXE_DIR
         EXE_DIR,_=os.get_working_directory(context.temp_allocator)
+        when #config(CUTOUT_PACKAGED_TEST,false) {
+            EXE_DIR=fmt.tprintf("%s/dist/cutout-bundle",EXE_DIR)
+        }
         defer EXE_DIR=previous_dir
         path:=fmt.tprintf("%s/cutout-ai-fixture.mp4",os.get_env("TEMP",context.temp_allocator))
         defer os.remove(path)

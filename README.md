@@ -14,7 +14,13 @@ O recorte revela as trilhas inferiores; coloque o novo fundo em uma trilha abaix
 
 Antes de analisar, escolha a qualidade: **Rapida** usa SAM 2.1 Tiny e mascara de ate 512 pixels; **Detalhada** usa SAM 2.1 Base Plus e mascara de ate 1024 pixels, com maior custo de tempo e cache. A escolha vale para a proxima analise; para melhorar um resultado existente, escolha Detalhada e use Refazer recorte IA. Nos dois modos, a entrada da IA preserva ate 1024 pixels no maior lado antes do processamento, e o contorno recebe antialiasing por cobertura de subpixels em vez de desfoque global. Pontos adicionais no cabelo, roupa e bracos podem ajudar a incluir essas partes; Shift+clique no fundo ajuda a excluir regioes indevidas. O modo Detalhada nao garante recuperar todos os fios de cabelo ou transparencias.
 
-Preparacao em um computador novo: instale Python 3.10+ e execute `powershell -ExecutionPolicy Bypass -File setup-cutout.ps1` na pasta do editor. O motor usa PyTorch e Transformers em `.cutout-runtime`; o primeiro uso de cada qualidade baixa o [SAM 2.1 Tiny](https://huggingface.co/facebook/sam2.1-hiera-tiny) ou [SAM 2.1 Base Plus](https://huggingface.co/facebook/sam2.1-hiera-base-plus), e os seguintes usam o modelo local. Usa CUDA quando disponivel, com preparacao dos quadros na GPU, atencao SDPA e precisao mista BF16 nas placas compativeis; mantem alternativa por CPU. O processamento libera imagens ja codificadas e conserva somente as memorias temporais necessarias ao tracking, para evitar crescimento da memoria da GPU com a duracao do video. O log ao lado de cada cache registra o dispositivo, modelo, dimensoes, tempos de preparacao/analise e pico de memoria CUDA. A versao atual do instalador inclui o script de preparacao, mas nao inclui Python, PyTorch nem os pesos do modelo.
+O instalador inclui Python portatil, PyTorch/Transformers, Visual C++ Redistributable x64 e os dois modelos ([SAM 2.1 Tiny](https://huggingface.co/facebook/sam2.1-hiera-tiny) e [SAM 2.1 Base Plus](https://huggingface.co/facebook/sam2.1-hiera-base-plus)). O usuario nao precisa instalar Python, rodar scripts ou baixar modelos: ambos os modos funcionam offline desde o primeiro uso. O motor fica em `cutout-runtime` e os modelos em `cutout/models`, ao lado do executavel. Uma instalacao incompleta mostra erro e pede reinstalacao, sem tentar baixar silenciosamente.
+
+Somente ao rodar a partir do codigo-fonte: instale Python 3.12 x64 e execute `powershell -ExecutionPolicy Bypass -File setup-cutout.ps1`. Esse ambiente de desenvolvimento fica em `.cutout-runtime`; sem os modelos empacotados, a primeira analise usa o cache Hugging Face ou baixa o modelo escolhido. O build do instalador chama `fetch-cutout.ps1`, que prepara um Python independente, copia as bibliotecas e os checkpoints fixados, inclui licencas e verifica segmentacao real com ambos os modelos, cache vazio e conexoes de rede bloqueadas. O pacote pronto fica em `dist/cutout-bundle` e inclui um manifesto de versoes. Para verificar novamente: `dist/cutout-bundle/cutout-runtime/python.exe -B cutout/verify_bundle.py --root dist/cutout-bundle --ffmpeg dist/ffmpeg.exe`.
+
+Teste opcional da integracao Odin com o pacote pronto: `odin test src -out:cutout_bundle_tests.exe -define:ODIN_TEST_THREADS=1 -define:CUTOUT_MODEL_TEST=true -define:CUTOUT_PACKAGED_TEST=true -define:ODIN_TEST_NAMES=cutout_ai_process_roundtrip`.
+
+Usa CUDA quando disponivel, com preparacao dos quadros na GPU, atencao SDPA e precisao mista BF16 nas placas compativeis; mantem alternativa por CPU. O processamento libera imagens ja codificadas e conserva somente as memorias temporais necessarias ao tracking. O log ao lado de cada cache registra dispositivo, modelo, dimensoes, tempos e pico de memoria CUDA.
 
 Limites desta primeira versao: mascaras em 15 quadros/s. O video mantem sua resolucao original. Movimentos rapidos, cabelo e oclusoes podem exigir dividir o trecho e refazer a selecao. Pan & Zoom e distorcao nao podem ser combinados com recorte IA na exportacao. Recorte espacial estatico, escala, posicao, rotacao, cor e velocidade sao suportados. As mascaras sao arquivos persistentes em `%LOCALAPPDATA%\OdinVideoEditor\cutout` (ate aproximadamente 4 MB/s no modo Rapida ou 16 MB/s no modo Detalhada); o `.ovp` referencia esses arquivos. Ao mover o projeto para outro computador, refaca a analise. Se o cache faltar, o inspector avisa e a exportacao e bloqueada. Fora do trecho analisado, a mascara mantem o quadro da extremidade. A exportacao continua usando os formatos ja existentes do editor; este recurso nao adiciona um formato de video com alpha.
 
@@ -108,13 +114,14 @@ Roteiro fixo (importar → tocar → *seeks* → cortes) que mede o trabalho da 
 
 ## Gerar o instalador
 
-Produz um `Setup.exe` único que instala o editor com o **ffmpeg embutido** — o usuário final não precisa instalar nada.
+Instala o editor com **ffmpeg, Python, bibliotecas de IA e ambos os modelos SAM 2.1 embutidos**. O recorte IA funciona offline desde a primeira analise, sem configuracao adicional pelo usuario. O pacote CUDA torna o instalador maior; se houver arquivos `EditorDeVideo-Setup-*.bin`, distribua-os junto com o `.exe`, na mesma pasta.
 
 **Pré-requisitos (uma vez):**
 
 - **[Inno Setup](https://jrsoftware.org/isdl.php) 6.3+** — `winget install JRSoftware.InnoSetup`
 - **`dist/ffmpeg.exe`** e **`dist/ffprobe.exe`** — um build **GPL win64** do ffmpeg (com `nvenc`/`nvdec`/`libx264`/`libvorbis`), copiados para a pasta `dist/`.
 - **`stt/`** — Whisper (cli + `ggml-small.bin`). Se faltar, o `build-installer.ps1` chama `fetch-stt.ps1`.
+- **Python 3.12 x64** e as dependencias de `setup-cutout.ps1` na maquina de build. `fetch-cutout.ps1` prepara `dist/cutout-bundle` e verifica os dois modelos offline antes de empacotar; o Python instalado no desenvolvedor nao e distribuido como virtualenv.
 - **rc.exe** (Windows SDK) — compila o recurso do ícone.
 
 **Gerar (um comando faz tudo):**
@@ -123,7 +130,7 @@ Produz um `Setup.exe` único que instala o editor com o **ffmpeg embutido** — 
 powershell -ExecutionPolicy Bypass -File build-installer.ps1
 ```
 
-O script compila o ícone (`icon.rc` → `icon.res`), recompila o `editor.exe` em release (sem console, com ícone), acha o `ISCC.exe` e gera o instalador em:
+O script compila o ícone (`icon.rc` → `icon.res`), recompila o `editor.exe` em release (sem console, com ícone), prepara/verifica o pacote offline do recorte IA, acha o `ISCC.exe` e gera o instalador em:
 
 ```
 dist\Output\EditorDeVideo-Setup.exe
@@ -202,9 +209,11 @@ src/                # package main (odin build src)
 editor.exe          # build release (sai na raiz)
 editor_debug.exe    # build debug
 build-installer.ps1 # recompila e gera o instalador (1 comando)
+fetch-cutout.ps1    # prepara Python portatil + bibliotecas + modelos SAM2 offline
+cutout/            # analise SAM2, empacotamento e verificacao offline
 fetch-stt.ps1       # baixa whisper-cli + ggml-small para stt/
 stt/                # Whisper empacotado (nao versionado)
-setup.iss           # script do Inno Setup (empacota editor + ffmpeg)
+setup.iss           # script do Inno Setup (editor + ffmpeg + IA offline)
 make_icon.py        # gera icon.ico / src/icon.png (Pillow)
 icon.rc / icon.ico  # recurso do ícone embutido no .exe (instalador)
 dist/               # payload do instalador (ffmpeg + Setup.exe) — não versionado

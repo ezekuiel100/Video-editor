@@ -1,11 +1,35 @@
 import io
+from pathlib import Path
+import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
-from worker import analysis_size, mask_image, read_frame, release_stream_history
+from worker import analysis_size, bundled_model, mask_image, read_frame, release_stream_history
 
 
 class StreamingTests(unittest.TestCase):
+    def test_installed_models_never_fall_back_to_download(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            with patch("worker.__file__", str(root / "worker.py")):
+                self.assertIsNone(bundled_model("fast"))
+                runtime = root / "cutout-runtime"
+                runtime.mkdir()
+                (runtime / "python312._pth").touch()
+                with patch("worker.sys.executable", str(runtime / "python.exe")):
+                    with self.assertRaisesRegex(RuntimeError, "Reinstale"):
+                        bundled_model("fast")
+                model = root / "models" / "fast"
+                model.mkdir(parents=True)
+                with self.assertRaisesRegex(RuntimeError, "Reinstale"):
+                    bundled_model("fast")
+                for name in ("config.json", "preprocessor_config.json", "model.safetensors"):
+                    (model / name).touch()
+                self.assertEqual(bundled_model("fast"), model)
+                with self.assertRaisesRegex(RuntimeError, "Reinstale"):
+                    bundled_model("detailed")
+
     def test_analysis_preserves_detail_for_portrait_and_landscape(self):
         self.assertEqual(analysis_size(256, 512), (512, 1024))
         self.assertEqual(analysis_size(512, 288), (1024, 576))

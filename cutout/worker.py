@@ -19,6 +19,18 @@ MODEL_IDS = {
 }
 
 
+def bundled_model(quality):
+    models = Path(__file__).resolve().parent / "models"
+    embedded_runtime = (Path(sys.executable).resolve().parent / "python312._pth").is_file()
+    if not models.exists() and not embedded_runtime:
+        return None  # Source checkout: retain the development cache/download path.
+    model = models / quality
+    if not all((model / name).is_file() for name in
+               ("config.json", "preprocessor_config.json", "model.safetensors")):
+        raise RuntimeError("Modelo IA do programa ausente/incompleto. Reinstale o editor.")
+    return model
+
+
 def analysis_size(width, height):
     # Preserve detail BEFORE SAM2's own 1024px resize, independently of the
     # stored mask resolution. Reducing a portrait to 256x512 first loses hair
@@ -82,6 +94,10 @@ def main():
     p.add_argument("--points", required=True, help="normalized x,y,label;...")
     p.add_argument("--quality", choices=MODEL_IDS, default="fast")
     a = p.parse_args()
+    local_model = bundled_model(a.quality)
+    if local_model is not None:
+        os.environ["HF_HUB_OFFLINE"] = "1"
+        os.environ["TRANSFORMERS_OFFLINE"] = "1"
     import numpy as np
     import torch
     from PIL import Image
@@ -96,12 +112,16 @@ def main():
     precision = torch.autocast("cuda", dtype=torch.bfloat16) if mixed_precision else nullcontext()
     model_id = MODEL_IDS[a.quality]
     print("0", flush=True)
-    try:
-        processor = Sam2VideoProcessor.from_pretrained(model_id, local_files_only=True)
-        model = Sam2VideoModel.from_pretrained(model_id, local_files_only=True, attn_implementation="sdpa")
-    except OSError:
-        processor = Sam2VideoProcessor.from_pretrained(model_id)
-        model = Sam2VideoModel.from_pretrained(model_id, attn_implementation="sdpa")
+    if local_model is not None:
+        processor = Sam2VideoProcessor.from_pretrained(local_model, local_files_only=True)
+        model = Sam2VideoModel.from_pretrained(local_model, local_files_only=True, attn_implementation="sdpa")
+    else:
+        try:
+            processor = Sam2VideoProcessor.from_pretrained(model_id, local_files_only=True)
+            model = Sam2VideoModel.from_pretrained(model_id, local_files_only=True, attn_implementation="sdpa")
+        except OSError:
+            processor = Sam2VideoProcessor.from_pretrained(model_id)
+            model = Sam2VideoModel.from_pretrained(model_id, attn_implementation="sdpa")
     model = model.to(device).eval()
     session = processor.init_video_session(inference_device=device, dtype=torch.float32)
     history_size = max(model.config.num_maskmem, model.config.max_object_pointers_in_encoder)

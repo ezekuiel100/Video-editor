@@ -113,11 +113,12 @@ cutout_start :: proc() {
     positive := false
     for q in cutout_points[:cutout_np] do if q[2]>0 do positive=true
     if !positive { set_toast("Clique primeiro dentro da pessoa ou objeto"); return }
-    cutout_python=strings.clone(fmt.tprintf("%s\\.cutout-runtime\\Scripts\\python.exe",EXE_DIR))
+    packaged_python:=fmt.tprintf("%s\\cutout-runtime\\python.exe",EXE_DIR)
+    cutout_python=strings.clone(os.exists(packaged_python) ? packaged_python : fmt.tprintf("%s\\.cutout-runtime\\Scripts\\python.exe",EXE_DIR))
     cutout_script=strings.clone(fmt.tprintf("%s\\cutout\\worker.py",EXE_DIR))
     if !os.exists(cutout_python) || !os.exists(cutout_script) {
         delete(cutout_python); delete(cutout_script)
-        set_toast("Motor IA ausente: execute setup-cutout.ps1 na pasta do editor"); return
+        set_toast("Motor IA ausente: reinstale o editor (fonte: setup-cutout.ps1)"); return
     }
     cutout_si=i; cutout_original=segs[i]
     cutout_run_detailed=cutout_detailed
@@ -148,7 +149,7 @@ cutout_start :: proc() {
     }
     cutout_pick=-1
     cutout_thr=thread.create_and_start(cutout_worker)
-    set_toast("Recorte IA: preparando modelo e analisando. Primeiro uso baixa o modelo.")
+    set_toast("Recorte IA: preparando modelo e analisando.")
 }
 cutout_worker :: proc() {
     defer intrinsics.atomic_store(&cutout_done,true)
@@ -156,7 +157,7 @@ cutout_worker :: proc() {
     defer free_all(context.temp_allocator)
     if intrinsics.atomic_load(&cutout_stop) do return
     path:=cutout_path(cutout_result)
-    args:=[]string{cutout_python,cutout_script,"--input",cutout_source,"--output",path,"--ffmpeg","ffmpeg","--width",fmt.tprintf("%d",cutout_result.w),"--height",fmt.tprintf("%d",cutout_result.h),"--begin",fmt.tprintf("%.6f",cutout_result.begin),"--duration",fmt.tprintf("%.6f",cutout_duration),"--points",cutout_args,"--quality",cutout_run_detailed ? "detailed" : "fast"}
+    args:=[]string{cutout_python,"-B",cutout_script,"--input",cutout_source,"--output",path,"--ffmpeg","ffmpeg","--width",fmt.tprintf("%d",cutout_result.w),"--height",fmt.tprintf("%d",cutout_result.h),"--begin",fmt.tprintf("%.6f",cutout_result.begin),"--duration",fmt.tprintf("%.6f",cutout_duration),"--points",cutout_args,"--quality",cutout_run_detailed ? "detailed" : "fast"}
     p,pipe,_,err:=spawn(args,stdout=true)
     if err!=nil do return
     defer os.close(pipe)

@@ -12,14 +12,14 @@
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
-Write-Host "[1/4] Compilando o recurso do icone (icon.rc -> icon.res)..." -ForegroundColor Cyan
+Write-Host "[1/5] Compilando o recurso do icone (icon.rc -> icon.res)..." -ForegroundColor Cyan
 $rc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\rc.exe" -ErrorAction SilentlyContinue |
       Sort-Object FullName | Select-Object -Last 1
 if (-not $rc) { throw "rc.exe (Windows SDK) nao encontrado." }
 & $rc.FullName /nologo /fo icon.res icon.rc
 if ($LASTEXITCODE -ne 0) { throw "Falha ao compilar icon.rc." }
 
-Write-Host "[2/4] Compilando editor.exe (release, sem console, com icone)..." -ForegroundColor Cyan
+Write-Host "[2/5] Compilando editor.exe (release, sem console, com icone)..." -ForegroundColor Cyan
 odin build src -out:editor.exe -subsystem:windows -o:speed -extra-linker-flags:"icon.res"
 if ($LASTEXITCODE -ne 0) { throw "Falha ao compilar o editor." }
 
@@ -39,12 +39,23 @@ foreach ($d in $lavDlls) {
 # Whisper (small / Maximo): se faltar, baixa agora para a 1a transcricao ja sair pronta
 $sttOk = (Test-Path "stt\whisper-cli.exe") -and (Test-Path "stt\ggml-small.bin")
 if (-not $sttOk) {
-    Write-Host "Whisper nao esta em stt\ — baixando motor + modelos (fetch-stt.ps1)..." -ForegroundColor Cyan
+    Write-Host "Whisper nao esta em stt\ - baixando motor + modelos (fetch-stt.ps1)..." -ForegroundColor Cyan
     & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "fetch-stt.ps1")
     if ($LASTEXITCODE -ne 0) { throw "Falha ao baixar o Whisper. Rode fetch-stt.ps1 e tente de novo." }
 }
 
-Write-Host "[3/4] Localizando o Inno Setup (ISCC.exe)..." -ForegroundColor Cyan
+Write-Host "[3/5] Preparando Python + IA + ambos os modelos para uso offline..." -ForegroundColor Cyan
+& powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "fetch-cutout.ps1")
+if ($LASTEXITCODE -ne 0) { throw "Falha ao preparar o recorte IA offline." }
+
+Write-Host "[4/5] Localizando o Inno Setup (ISCC.exe)..." -ForegroundColor Cyan
+# The CUDA/PyTorch wheels also need Microsoft's C++ runtime on clean Windows.
+$vcRedist = Join-Path $PSScriptRoot 'dist/VC_redist.x64.exe'
+if (-not (Test-Path -LiteralPath $vcRedist)) {
+    & curl.exe -sS -L --fail --retry 3 --max-time 120 -o "$vcRedist.partial" 'https://aka.ms/vc14/vc_redist.x64.exe'
+    if ($LASTEXITCODE -ne 0) { throw 'Falha ao baixar Visual C++ Redistributable.' }
+    Move-Item -LiteralPath "$vcRedist.partial" -Destination $vcRedist -Force
+}
 $iscc = @(
     "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
     "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
@@ -52,7 +63,7 @@ $iscc = @(
 ) | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw "ISCC.exe nao encontrado. Instale: winget install JRSoftware.InnoSetup" }
 
-Write-Host "[4/4] Compilando o instalador..." -ForegroundColor Cyan
+Write-Host "[5/5] Compilando o instalador..." -ForegroundColor Cyan
 & $iscc setup.iss
 if ($LASTEXITCODE -ne 0) { throw "Falha ao compilar o instalador." }
 
