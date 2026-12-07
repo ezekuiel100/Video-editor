@@ -28,6 +28,8 @@ st: State
 SEG_MOTION_MAX :: MOTION_MAX
 
 Seg :: struct {
+    mask: ClipMask, // local clip alpha mask, inherited by copies and history
+
     motion_n: int,
     motion: [SEG_MOTION_MAX]MotionKey, // displacement relative to px/py
     motion_offset: f32, // trim/split time offset
@@ -929,6 +931,7 @@ apply_seg_fx :: proc(si: int) {
 	sg.crop_x = a.crop_x; sg.crop_y = a.crop_y; sg.crop_w = a.crop_w; sg.crop_h = a.crop_h
 	sg.zoom_anim = a.zoom_anim
 	sg.crop2_x = a.crop2_x; sg.crop2_y = a.crop2_y; sg.crop2_w = a.crop2_w; sg.crop2_h = a.crop2_h
+	sg.mask = a.mask
 	sg.vfin = a.vfin; sg.vfout = a.vfout; sg.trans = a.trans; sg.trans_mode = a.trans_mode
 	sg.vol = a.vol == 0 ? 1 : a.vol
 	sg.muted = a.muted; sg.fade_in = a.fade_in; sg.fade_out = a.fade_out
@@ -1499,6 +1502,7 @@ split_seg_at :: proc(a: int, t: f32) -> bool {
 		segs[ri].wobble = segs[a].wobble; segs[ri].wobble_speed = segs[a].wobble_speed
 		segs[ri].fx_bright = segs[a].fx_bright; segs[ri].fx_contrast = segs[a].fx_contrast
 		segs[ri].fx_satur = segs[a].fx_satur; segs[ri].fx_look = segs[a].fx_look
+		segs[ri].mask = segs[a].mask
 		segs[ri].fx_vignette = segs[a].fx_vignette; segs[ri].fx_temp = segs[a].fx_temp
 	segs[a].dur = off
 	segs[a].fade_out = 0; segs[a].vfout = 0 // o fade preto de saída foi p/ a metade da direita

@@ -14,6 +14,7 @@ bulge_shader: rl.Shader
 bulge_ok: bool
 bulge_loc_uv0, bulge_loc_uv1, bulge_loc_center, bulge_loc_strength, bulge_loc_radius, bulge_loc_aspect: i32
 fx_loc_bright, fx_loc_contrast, fx_loc_satur, fx_loc_look, fx_loc_vignette, fx_loc_temp: i32 // uniforms de COR
+mask_loc_rect, mask_loc_opts: i32
 fx_loc_rgb: i32 // uniform da separação RGB
 fx_loc_wipe_edge, fx_loc_wipe_feather, fx_loc_wipe_inv, fx_loc_wipe_kind: i32 // transições de máscara
 fx_loc_kind, fx_loc_amt, fx_loc_time, fx_loc_ang: i32 // clipes de efeito de faixa (arrays da pilha)
@@ -61,6 +62,8 @@ uniform float look;     // COR: 0 nenhum | 1 P&B | 2 sépia | 3 inverter
 uniform float vignette; // COR: vinheta 0..1
 uniform float temp;     // COR: temperatura -1(frio)..1(quente)
 uniform vec2  rgb;      // EFEITO: separação RGB (deslocamento em coords de textura; 0 = desligado)
+uniform vec4 clipMaskRect; // center xy and full width/height
+uniform vec4 clipMaskOpts; // kind, feather, invert, unused
 uniform float wipeEdge;    // progresso 0..1 da máscara (orgânico / wipe / íris)
 uniform float wipeFeather; // 0 = desligado; maciez da fumaça/tinta (orgânico)
 uniform float wipeInv;     // 1 = clipe que SAI (máscara invertida)
@@ -266,6 +269,15 @@ void main() {
     c = clamp(c, 0.0, 1.0);
     if (tNeg > 0.5) c = vec3(1.0) - c;            // NEGATIVO da transição (negate do export)
     float a = src.a * chromaA;
+    if (clipMaskOpts.x > 0.5) {
+        vec2 q = abs((local - clipMaskRect.xy) * 2.0 / clipMaskRect.zw);
+        float d = clipMaskOpts.x < 1.5 ? max(q.x, q.y) : length(q);
+        float m;
+        if (clipMaskOpts.y <= 0.0001) m = d <= 1.0 ? 1.0 : 0.0;
+        else m = 1.0 - smoothstep(1.0 - clipMaskOpts.y, 1.0, d);
+        if (clipMaskOpts.z > 0.5) m = 1.0 - m;
+        a *= m;
+    }
     if (wipeKind > 1.5) {
         float e = clamp(wipeEdge, 0.0, 1.0);
         float f = 0.022;
@@ -323,7 +335,7 @@ color_active :: proc(sg: Seg) -> bool {
 	       sg.fx_look > 0.5 || sg.fx_vignette > 0.001 || abs(sg.fx_temp) > 0.001
 }
 // qualquer efeito (distorção OU cor) ativo? -> liga o shader no draw
-fx_any :: proc(sg: Seg) -> bool { return bulge_active(sg) || color_active(sg) }
+fx_any :: proc(sg: Seg) -> bool { return bulge_active(sg) || color_active(sg) || sg.mask.kind > 0 }
 
 // --- modal "Cortar e Ampliar" (estilo NLE): botão na toolbar da timeline abre um
 // modal com o frame do clipe + retângulo arrastável. Reaproveita os campos crop_* do Seg
@@ -1162,6 +1174,7 @@ draw_seg_composited :: proc(i: int, vt, opac_mul, fx, fy, fw, fh: f32, sel_box: 
 		rl.SetShaderValue(bulge_shader, fx_loc_wipe_feather, &wf, .FLOAT)
 		rl.SetShaderValue(bulge_shader, fx_loc_wipe_inv, &wi, .FLOAT)
 		rl.SetShaderValue(bulge_shader, fx_loc_wipe_kind, &wk, .FLOAT)
+        mask_upload(bulge_shader, sg.mask)
 		fx_stack_upload(bulge_shader, &stk)
 		// transição de edit: raio/blocos em frações LOCAIS da região; o eixo y segue o aspecto
 		// do recorte (sem o esticão), como o boxblur/scale do export no quadro segW×segH

@@ -20,6 +20,7 @@ insp_num_id: int = -1
 insp_num_field: TField
 insp_transform_open: bool = true
 insp_crop_open: bool = true
+insp_mask_open: bool = true
 insp_appearance_open: bool = true
 insp_volume_open: bool = true
 insp_afade_open: bool = true
@@ -242,6 +243,7 @@ inspector_controls :: proc(body: rl.Rectangle) -> f32 {
 			inspector_row(7, "Rotação", x, y, w, &sg.rot, -180, 180, 1, 1, "°")
 			y += ROW_STEP + 4
 		}
+        y = inspector_mask(sg, x, y, w)
 		if inspector_group("Recorte", x, y, w, &insp_crop_open, seg_cropped(selected)) {
 			inspector_clear_focus()
 			sg.crop_x = 0

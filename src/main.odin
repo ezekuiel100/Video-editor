@@ -475,6 +475,8 @@ main :: proc() {
 	bulge_shader = rl.LoadShaderFromMemory(nil, bulge_shader_source())
 	bulge_ok = bulge_shader.id != 0
 	if bulge_ok {
+        mask_loc_rect = rl.GetShaderLocation(bulge_shader, "clipMaskRect")
+        mask_loc_opts = rl.GetShaderLocation(bulge_shader, "clipMaskOpts")
 		bulge_loc_uv0      = rl.GetShaderLocation(bulge_shader, "uv0")
 		bulge_loc_uv1      = rl.GetShaderLocation(bulge_shader, "uv1")
 		bulge_loc_center   = rl.GetShaderLocation(bulge_shader, "center")

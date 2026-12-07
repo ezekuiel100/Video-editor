@@ -8,6 +8,7 @@ Editor de vídeo não-linear, escrito em **[Odin](https://odin-lang.org/)** com 
 
 ## Recursos
 
+- **Máscaras por clipe** — selecione um vídeo ou imagem na timeline e abra **Vídeo → Máscara** no inspector. Escolha **Retângulo** ou **Elipse**, ajuste centro, largura, altura e suavidade, ou ative **Inverter** para esconder o interior. Para um círculo, ajuste as dimensões para que a largura e a altura na imagem tenham o mesmo tamanho em pixels. A região escondida revela as trilhas inferiores (ou preto, se não houver fundo). A máscara acompanha o recorte, a posição e a rotação do clipe; funciona na prévia, exportação, salvar/abrir, copiar ajustes, dividir e desfazer/refazer. Esta versão usa formas estáticas, sem desenho livre ou tracking próprio da máscara.
 - **Timeline multi-trilha** — até 12 trilhas de vídeo e 12 de áudio; um só bloco por clipe (vídeo + forma de onda juntos).
 - **Corte não-destrutivo** — segmentos são *colocações* que recortam um trecho da fonte; vários segmentos podem apontar pra mesma mídia sem duplicar nada.
   - Dividir no playhead (`S`), ferramenta lâmina (`B`), aparar bordas (arrastar), *ripple* / anti-sobreposição.

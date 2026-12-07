@@ -1655,7 +1655,7 @@ export_build_args :: proc(out: string, gpu: bool, dry := false) -> (args: [dynam
 			// chroma key). No recorte simples o yuv420p evita 4 bytes/pixel + conversão no
 			// overlay — o caminho mais comum (cortar e exportar) saía ~1.5–2× mais lento à toa.
 			_, has_ck := export_chroma_for_seg(i)
-			need_a := op < 0.999 || abs(sg.rot) > 0.5 || fin > 0.01 || fout > 0.01 || sg.vfin > 0.01 || sg.vfout > 0.01 || trans_is_mask(sg.trans_mode) || ghost_out_d[i] > 0.01 || spin_d[i] > 0.01 || flip_d[i] > 0.01 || glitch_d[i] > 0.01 || has_ck
+			need_a := op < 0.999 || abs(sg.rot) > 0.5 || fin > 0.01 || fout > 0.01 || sg.vfin > 0.01 || sg.vfout > 0.01 || trans_is_mask(sg.trans_mode) || ghost_out_d[i] > 0.01 || spin_d[i] > 0.01 || flip_d[i] > 0.01 || glitch_d[i] > 0.01 || has_ck || sg.mask.kind > 0
 			pix := need_a ? "rgba" : "yuv420p"
 			// vídeo consome (in_off-hd)..(in_off+dur*sp+tl) — hd=pré-roll, tl=pós-roll do
 			// dissolver; imagem usa o input em loop. setpts posiciona em start2.
@@ -1727,6 +1727,7 @@ export_build_args :: proc(out: string, gpu: bool, dry := false) -> (args: [dynam
 			// rotação — a prévia faz o mesmo no shader, nas coords locais da região
 			export_emit_edit_px(&fb, edit_in_mode[i], edit_in_t0[i], edit_in_d[i], true, segW, segH)
 			export_emit_edit_px(&fb, edit_out_mode[i], edit_out_t0[i], edit_out_d[i], false, segW, segH)
+			export_emit_clip_mask(&fb, sg.mask)
 			if abs(sg.rot) > 0.5 {
 				rad := sg.rot * math.PI/180
 				fmt.sbprintf(&fb, ",rotate=%.5f:c=none:ow=rotw(%.5f):oh=roth(%.5f)", rad, rad, rad)
