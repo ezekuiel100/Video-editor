@@ -249,6 +249,7 @@ ExpMovie :: struct {
 	seek: f32,
 	w, h: i32, // dimensões de EXIBIÇÃO do probe (já com a rotação); 0 = não normaliza
 	rot:  int, // rotação de exibição em graus horários (0/90/180/270)
+	fps:  int, // taxa CFR antes do trim (0 = 30fps; >30 quando slow-motion)
 	v, a: bool,
 	aend: f32,    // fim (tempo da fonte) do último atrim que lê o áudio deste movie
 	arep: string, // pedaço de áudio REPARADO que cobre [seek, aend]; "" = áudio da própria fonte
@@ -282,8 +283,8 @@ export_bad_data:   bool   // o stderr teve "Invalid data found" (decode quebrado
 export_last_apaths: [dynamic]string // fontes de áudio (movie) do último render disparado
 exp_arep_need:     [dynamic]ARep   // (temp) o que o build pediu e ainda não existe
 
-exp_add_movie :: proc(c: ^Clip, seek: f32) -> int {
-	m := ExpMovie{ path = c.path, seek = seek, w = c.vw, h = c.vh }
+exp_add_movie :: proc(c: ^Clip, seek: f32, fps := 30) -> int {
+	m := ExpMovie{ path = c.path, seek = seek, w = c.vw, h = c.vh, fps = fps }
 	if !c.is_audio && !c.is_img {
 		probed := false
 		for o in exp_movies do if o.path == c.path { m.rot = o.rot; probed = true; break }
@@ -382,10 +383,14 @@ exp_movie_head :: proc() -> string {
 		case 180: strings.write_string(&b, "hflip,vflip,")
 		case 270: strings.write_string(&b, "transpose=cclock,")
 		}
+		// CFR antes do trim: fontes VFR (gravação de tela) podem ficar ~0.5s sem frame novo;
+		// sem fps= aqui, trim=t0:t1 descarta o frame visível em t0 e setpts=(PTS-STARTPTS)
+		// puxa o clipe p/ trás, encurtando o vídeo e abrindo buraco preto antes do corte.
+		fps := m.fps > 0 ? m.fps : 30
 		if m.w > 0 && m.h > 0 {
-			fmt.sbprintf(&b, "scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2:eval=frame", m.w, m.h, m.w, m.h)
+			fmt.sbprintf(&b, "scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2:eval=frame,fps=%d", m.w, m.h, m.w, m.h, fps)
 		} else {
-			strings.write_string(&b, "null")
+			fmt.sbprintf(&b, "fps=%d", fps)
 		}
 		fmt.sbprintf(&b, "[%s];", vl)
 	}
@@ -1513,7 +1518,9 @@ export_build_args :: proc(out: string, gpu: bool, dry := false) -> (args: [dynam
 				// intacto. Recua um keyframe (SEEK_PAD) do trecho pedido: garante que o trim tenha
 				// material antes do in-point mesmo se o keyframe cair depois dele.
 				// Por que movie e não `-ss -copyts -i`: ver MOVIE_BASE.
-				seg_inp[i] = exp_add_movie(c, t0 - SEEK_PAD)
+				sp := segs[i].speed <= 0 ? f32(1) : segs[i].speed
+				mfps := sp < 1 ? clamp(int(math.ceil(30 / sp)), 30, 120) : 30
+				seg_inp[i] = exp_add_movie(c, t0 - SEEK_PAD, mfps)
 			}
 		} else {
 			// áudio puro / MP3 / aonly: só o arquivo-fonte
@@ -1779,7 +1786,7 @@ export_build_args :: proc(out: string, gpu: bool, dry := false) -> (args: [dynam
 			if canvas_blur && canvas_base_seg(i) {
 				// Branch the timed clip: cover the canvas, blur, then keep the original above.
 				fmt.sbprintf(&fb, ",split[cbfg%d][cbsrc%d];[cbsrc%d]scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,setsar=1,gblur=sigma=%.3f:steps=3[cbblur%d];", vc, vc, vc, W, H, W, H, canvas_blur_sigma()*f32(min(W,H)), vc)
-				fmt.sbprintf(&fb, "[%s][cbblur%d]overlay=0:0:enable='gte(t\\,%.3f)*lt(t\\,%.3f)':eof_action=pass[cbbase%d];[cbfg%d]null", vlabel, vc, start2, tend, vc, vc)
+				fmt.sbprintf(&fb, "[%s][cbblur%d]overlay=0:0:enable='gte(t\\,%.3f)*lt(t\\,%.3f)':eof_action=repeat[cbbase%d];[cbfg%d]null", vlabel, vc, start2, tend, vc, vc)
 				vlabel = fmt.tprintf("cbbase%d", vc)
 			}
 			fmt.sbprintf(&fb, "[v%d];", vc)
@@ -1788,7 +1795,7 @@ export_build_args :: proc(out: string, gpu: bool, dry := false) -> (args: [dynam
 			ox, oy = motion_seg_export(sg, ox, oy)
 			ox, oy = export_shake_xy(ox, oy, shake_t0[i], shake_d[i])
 			en := export_overlay_enable(start2, tend, edit_in_mode[i], edit_in_t0[i], edit_in_d[i], edit_out_mode[i], edit_out_t0[i], edit_out_d[i])
-			fmt.sbprintf(&fb, "[%s][v%d]overlay=x='%s':y='%s':enable='%s':eof_action=pass[%s];",
+			fmt.sbprintf(&fb, "[%s][v%d]overlay=x='%s':y='%s':enable='%s':eof_action=repeat[%s];",
 				vlabel, vc, ox, oy, en, nb)
 			vlabel = nb; vc += 1
 		}

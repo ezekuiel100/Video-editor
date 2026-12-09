@@ -232,8 +232,27 @@ graph_trechos_de_arquivo_vem_por_movie :: proc(t: ^testing.T) {
 	testing.expectf(t, strings.count(g, "movie=") == 5, "um movie por trecho, veio %d", strings.count(g, "movie="))
 	testing.expect(t, strings.contains(g, ":s=dv+da[mvr4][ma4];"), "vídeo e áudio do mesmo movie")
 	// live muda de resolução no meio do arquivo: o movie não reconstrói o grafo como o -i
-	testing.expect(t, strings.contains(g, "[mvr4]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:eval=frame[mv4];"),
-		"vídeo do movie normalizado quadro a quadro p/ o tamanho do probe")
+	testing.expect(t, strings.contains(g, "[mvr4]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:eval=frame,fps=30[mv4];"),
+		"vídeo do movie normalizado quadro a quadro p/ o tamanho do probe + CFR antes do trim")
+}
+
+// VFR (gravação de tela): fps antes do trim evita que trim+STARTPTS encurte o clipe e abra
+// buraco preto antes do corte; overlay segura o último quadro até o fim da janela enable.
+@(test)
+graph_vfr_cfr_antes_do_trim_e_overlay_repeat :: proc(t: ^testing.T) {
+	t_export_reset()
+	s0 := add_seg(0, 0, 27.2, 27.9)
+	s1 := add_seg(0, 27.9, 57.7, 21.8)
+	segs[s0].py = -0.01 // força caminho composto (overlay)
+	segs[s1].py = -0.01
+	segs[s1].speed = 0.5 // slow-motion preserva quadros extras antes do trim
+	_, g := t_build(t)
+	testing.expect(t, strings.contains(g, ":eval=frame,fps=30[mv0];"), "clipe 1x normalizado para 30fps antes do trim")
+	testing.expect(t, strings.contains(g, ":eval=frame,fps=60[mv1];"), "clipe 0.5x sobe fps antes do trim para manter fluidez")
+	testing.expect(t, strings.contains(g, "[b0][v0]overlay=") && strings.contains(g, ":eof_action=repeat[c0];"),
+		"overlay segura o último quadro dentro da janela enable sem piscar preto")
+	testing.expect(t, strings.contains(g, "[c0][v1]overlay=") && strings.contains(g, ":eof_action=repeat[c1];"),
+		"segundo overlay também usa eof_action=repeat")
 }
 
 // o movie não auto-rotaciona como o -i: a rotação do probe vira transpose/flip
