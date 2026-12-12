@@ -231,8 +231,10 @@ graph_trechos_de_arquivo_vem_por_movie :: proc(t: ^testing.T) {
 	testing.expect(t, !t_has(args, "-i"), "vídeo de arquivo não vira -i")
 	testing.expectf(t, strings.count(g, "movie=") == 5, "um movie por trecho, veio %d", strings.count(g, "movie="))
 	testing.expect(t, strings.contains(g, ":s=dv+da[mvr4][ma4];"), "vídeo e áudio do mesmo movie")
-	// live muda de resolução no meio do arquivo: o movie não reconstrói o grafo como o -i
-	testing.expect(t, strings.contains(g, "[mvr4]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:eval=frame,fps=30[mv4];"),
+	// live muda de resolução no meio do arquivo: o movie não reconstrói o grafo como o -i,
+	// e movie ligado diretamente em scale corrompe frames na troca de resolução (faixas verdes);
+	// o `null` antes do scale evita o bug do FFmpeg sem custo.
+	testing.expect(t, strings.contains(g, "[mvr4]null,scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:eval=frame,fps=30[mv4];"),
 		"vídeo do movie normalizado quadro a quadro p/ o tamanho do probe + CFR antes do trim")
 }
 

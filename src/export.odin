@@ -382,6 +382,11 @@ exp_movie_head :: proc() -> string {
 		case 90:  strings.write_string(&b, "transpose=clock,")
 		case 180: strings.write_string(&b, "hflip,vflip,")
 		case 270: strings.write_string(&b, "transpose=cclock,")
+		case:
+			// Bug do FFmpeg: movie= ligado diretamente em scale= corrompe frames (faixas verdes)
+			// quando a live muda de resolução no meio do arquivo (ex.: 640x1280 → 432x864).
+			// Um filtro `null` (custo zero) antes do scale evita essa ligação direta.
+			if m.w > 0 && m.h > 0 do strings.write_string(&b, "null,")
 		}
 		// CFR antes do trim: fontes VFR (gravação de tela) podem ficar ~0.5s sem frame novo;
 		// sem fps= aqui, trim=t0:t1 descarta o frame visível em t0 e setpts=(PTS-STARTPTS)
