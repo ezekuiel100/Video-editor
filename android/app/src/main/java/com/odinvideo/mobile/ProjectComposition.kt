@@ -37,20 +37,26 @@ fun Project.composition(shortSide: Int = 720, framingOverride: Pair<String, Fram
         EditedMediaItem.Builder(clip.mediaItem()).setDurationUs(clip.sourceDurationMs * 1000)
             .apply { if (clip.isImage) setFrameRate(30) }
             .setRemoveAudio(clip.muted || clip.isImage)
-            .setEffects(Effects(listOf(gain(clip.volume)), videoEffects)).build()
+            .setEffects(Effects(listOf(gain(clip.volume, clip.audioFades, clip.durationMs)), videoEffects)).build()
     }
     val sequences = mutableListOf(EditedMediaItemSequence.withAudioAndVideoFrom(items))
     music?.let { track ->
         // Always bound music to the video: a long song must never extend the export.
-        val item = MediaItem.Builder().setUri(track.uri)
-            .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder()
-                .setEndPositionMs(minOf(track.durationMs, durationMs)).build()).build()
-        val edited = EditedMediaItem.Builder(item).setDurationUs(track.durationMs * 1000)
-            .setRemoveVideo(true).setEffects(Effects(listOf(gain(track.volume)), emptyList())).build()
-        sequences += EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO)).addItem(edited)
-            .setIsLooping(track.repeat).build()
+        val total = if (track.repeat) durationMs else minOf(track.durationMs, durationMs)
+        val musicItems = mutableListOf<EditedMediaItem>()
+        var offset = 0L
+        while (offset < total) {
+            val length = minOf(track.durationMs, total - offset)
+            val item = MediaItem.Builder().setUri(track.uri)
+                .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setEndPositionMs(length).build()).build()
+            musicItems += EditedMediaItem.Builder(item).setDurationUs(track.durationMs * 1000)
+                .setRemoveVideo(true).setEffects(Effects(listOf(gain(track.volume, track.fades, total, offset)), emptyList())).build()
+            offset += length
+        }
+        sequences += EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO)).addItems(musicItems).build()
     }
-    return Composition.Builder(sequences).build()
+    return Composition.Builder(sequences).setEffects(Effects(emptyList(),
+        if (transition.type == TransitionType.NONE) emptyList() else listOf(TransitionMatrix(transition, clips)))).build()
 }
 
 private class FramingTransformation(private val framing: Framing, private val width: Int, private val height: Int) : GlMatrixTransformation {
@@ -65,10 +71,11 @@ private class FramingTransformation(private val framing: Framing, private val wi
     override fun getGlMatrixArray(presentationTimeUs: Long): FloatArray = matrix
 }
 
-private fun gain(volume: Float) = GainProcessor(object : GainProcessor.GainProvider {
-    override fun getGainFactorAtSamplePosition(samplePosition: Long, sampleRate: Int) = volume
+private fun gain(volume: Float, fades: AudioFades = AudioFades(), durationMs: Long = Long.MAX_VALUE, offsetMs: Long = 0) = GainProcessor(object : GainProcessor.GainProvider {
+    override fun getGainFactorAtSamplePosition(samplePosition: Long, sampleRate: Int) =
+        volume * fades.gain(offsetMs + samplePosition.toDouble() * 1000 / sampleRate, durationMs)
     override fun isUnityUntil(samplePosition: Long, sampleRate: Int) =
-        if (volume == 1f) C.TIME_END_OF_SOURCE else C.TIME_UNSET
+        if (volume == 1f && fades == AudioFades()) C.TIME_END_OF_SOURCE else C.TIME_UNSET
 })
 
 /** Size is relative to the processed frame, so preview and both export sizes agree. */
@@ -111,4 +118,17 @@ private class CaptionOverlay(private val text: String, position: CaptionPosition
     override fun getBitmap(presentationTimeUs: Long): Bitmap = checkNotNull(bitmap)
     override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings = settings
     override fun release() { super.release(); bitmap?.recycle(); bitmap = null }
+}
+
+
+private class TransitionMatrix(private val transition: Transition, private val clips: List<Clip>) : androidx.media3.effect.RgbMatrix {
+    private val matrix = FloatArray(16)
+    override fun getMatrix(presentationTimeUs: Long, useHdr: Boolean): FloatArray {
+        val visibility = transition.visibility(presentationTimeUs / 1000.0, clips)
+        Matrix.setIdentityM(matrix, 0)
+        matrix[0] = visibility; matrix[5] = visibility; matrix[10] = visibility
+        val white = if (transition.type == TransitionType.WHITE) 1f - visibility else 0f
+        matrix[12] = white; matrix[13] = white; matrix[14] = white
+        return matrix
+    }
 }

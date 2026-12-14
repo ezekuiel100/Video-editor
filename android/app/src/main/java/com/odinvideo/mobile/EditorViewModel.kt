@@ -20,7 +20,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     var clips by mutableStateOf<List<Clip>>(emptyList()); private set
     var music by mutableStateOf<MusicTrack?>(null); private set
     var format by mutableStateOf(AspectFormat.HORIZONTAL); private set
-    val project get() = Project(clips, music, format)
+    var transition by mutableStateOf(Transition()); private set
+    val project get() = Project(clips, music, format, transition)
     var selectedId by mutableStateOf<String?>(null); private set
     var message by mutableStateOf<String?>(null); private set
     var importing by mutableStateOf(false); private set
@@ -33,20 +34,21 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     val canUndo get() = history.isNotEmpty()
 
     init {
-        runCatching { store.load() }.onSuccess { clips = it.clips; music = it.music; format = it.format; selectedId = it.clips.firstOrNull()?.id }
+        runCatching { store.load() }.onSuccess { clips = it.clips; music = it.music; format = it.format; transition = it.transition; selectedId = it.clips.firstOrNull()?.id }
             .onFailure { message = "Não foi possível restaurar o projeto: ${it.localizedMessage}" }
     }
 
     fun select(id: String) { selectedId = id }
     fun dismissMessage() { message = null }
-    private fun commit(next: List<Clip>, nextMusic: MusicTrack? = music, nextFormat: AspectFormat = format) {
+    private fun commit(next: List<Clip>, nextMusic: MusicTrack? = music, nextFormat: AspectFormat = format, nextTransition: Transition = transition) {
         if (busy) return
-        runCatching { store.save(Project(next, nextMusic, nextFormat)) }.onSuccess {
+        runCatching { store.save(Project(next, nextMusic, nextFormat, nextTransition)) }.onSuccess {
             history.addLast(project)
             if (history.size > 30) history.removeFirst()
             clips = next
             music = nextMusic
             format = nextFormat
+            transition = nextTransition
             if (next.none { it.id == selectedId }) selectedId = next.firstOrNull()?.id
         }.onFailure { message = "Não foi possível salvar a edição." }
     }
@@ -55,7 +57,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         if (busy || history.isEmpty()) return
         val previous = history.last()
         runCatching { store.save(previous) }.onSuccess {
-            history.removeLast(); clips = previous.clips; music = previous.music; format = previous.format
+            history.removeLast(); clips = previous.clips; music = previous.music; format = previous.format; transition = previous.transition
             selectedId = previous.clips.firstOrNull()?.id
         }.onFailure { message = "Não foi possível restaurar a edição." }
     }
@@ -167,6 +169,9 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     fun changeFormat(next: AspectFormat) { if (next != format) commit(clips, nextFormat = next) }
     fun setFraming(framing: Framing) = commit(clips.map { if (it.id == selectedId) it.copy(framing = framing) else it })
     fun setFramingForAll(framing: Framing) = commit(clips.map { it.copy(framing = framing) })
+    fun changeTransition(value: Transition) = commit(clips, nextTransition = value)
+    fun setClipFades(value: AudioFades) = commit(clips.map { if (it.id == selectedId) it.copy(audioFades = value) else it })
+    fun setMusicFades(value: AudioFades) { music?.let { commit(clips, it.copy(fades = value)) } }
     fun removeMusic() = commit(clips, null)
 
     fun importMusic(uri: Uri) {

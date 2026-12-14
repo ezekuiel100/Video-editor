@@ -77,6 +77,9 @@ private fun EditorScreen(model: EditorViewModel = viewModel()) {
     var exportDialog by remember { mutableStateOf(false) }
     var captionDialog by remember { mutableStateOf(false) }
     var volumeDialog by remember { mutableStateOf(false) }
+    var transitionDialog by remember { mutableStateOf(false) }
+    var clipFadesDialog by remember { mutableStateOf(false) }
+    var musicFadesDialog by remember { mutableStateOf(false) }
     var musicDialog by remember { mutableStateOf(false) }
     // Non-null while the framing panel is open: previewed live, saved only on "Aplicar".
     var framingDraft by remember { mutableStateOf<Framing?>(null) }
@@ -215,6 +218,9 @@ private fun EditorScreen(model: EditorViewModel = viewModel()) {
             OutlinedButton(onClick = { photoPicker.launch(arrayOf("image/*")) }, enabled = !model.busy) {
                 Icon(Icons.Outlined.Add, null); Text("Fotos")
             }
+            OutlinedButton(onClick = { player.pause(); transitionDialog = true }, enabled = !model.busy && clips.size > 1) {
+                Text("Transições: ${model.transition.type.label}")
+            }
             if (model.importing) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (selected != null && framingDraft != null) {
                 FramingPanel(framingDraft!!, multipleClips = clips.size > 1, onChange = { framingDraft = it },
@@ -232,6 +238,7 @@ private fun EditorScreen(model: EditorViewModel = viewModel()) {
                     }
                     Tool(if (selected.muted) "Com som" else "Silenciar", Icons.Outlined.VolumeOff, !model.busy && !selected.isImage) { model.toggleMute() }
                     Tool("Texto", Icons.Outlined.Title, !model.busy) { player.pause(); captionDialog = true }
+                    Tool("Fades", Icons.Outlined.Tune, !model.busy && !selected.isImage) { player.pause(); clipFadesDialog = true }
                     Tool("Volume", Icons.Outlined.VolumeUp, !model.busy && !selected.isImage) { player.pause(); volumeDialog = true }
                     Tool("Excluir", Icons.Outlined.DeleteOutline, !model.busy) { player.pause(); model.remove() }
                 }
@@ -258,6 +265,7 @@ private fun EditorScreen(model: EditorViewModel = viewModel()) {
                     player.pause(); musicPicker.launch(arrayOf("audio/*"))
                 }) { Text(if (model.music == null) "+ Música" else "Trocar") }
             }
+            if (model.music != null) OutlinedButton(enabled = !model.busy, onClick = { player.pause(); musicFadesDialog = true }) { Text("Fades da música") }
             Text("Edições salvas automaticamente neste aparelho.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
         }
     }
@@ -276,6 +284,15 @@ private fun EditorScreen(model: EditorViewModel = viewModel()) {
     if (musicDialog && model.music != null) MusicDialog(model.music!!, { musicDialog = false }, {
         model.removeMusic(); musicDialog = false
     }) { volume, repeat -> model.setMusicSettings(volume, repeat); musicDialog = false }
+    if (transitionDialog) TransitionDialog(model.transition, { transitionDialog = false }) {
+        model.changeTransition(it); transitionDialog = false
+    }
+    if (clipFadesDialog && selected != null) FadesDialog("Fades do clipe", selected.audioFades, { clipFadesDialog = false }) {
+        model.setClipFades(it); clipFadesDialog = false
+    }
+    if (musicFadesDialog && model.music != null) FadesDialog("Fades da música", model.music!!.fades, { musicFadesDialog = false }) {
+        model.setMusicFades(it); musicFadesDialog = false
+    }
     if (exportDialog) AlertDialog(onDismissRequest = { exportDialog = false },
         title = { Text("Exportar vídeo") },
         text = { Text("MP4 ${model.format.label.lowercase()} (${model.format.ratioLabel}) com vídeo H.264: " +

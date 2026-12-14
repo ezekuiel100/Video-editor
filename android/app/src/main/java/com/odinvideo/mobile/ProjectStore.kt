@@ -13,7 +13,7 @@ class ProjectStore(context: Context) {
     fun load(): Project {
         if (!file.baseFile.exists()) return Project()
         val json = JSONObject(file.openRead().bufferedReader().use { it.readText() })
-        require(json.getInt("version") in 1..4) { "Versão de projeto não suportada" }
+        require(json.getInt("version") in 1..5) { "Versão de projeto não suportada" }
         val items = json.getJSONArray("clips")
         val clips = List(items.length()) { index ->
             val item = items.getJSONObject(index)
@@ -21,16 +21,20 @@ class ProjectStore(context: Context) {
                 item.getLong("duration"), item.getLong("start"), item.getLong("end"), item.getBoolean("muted"),
                 item.optDouble("volume", 1.0).toFloat(), item.optString("caption", ""),
                 CaptionPosition.entries.firstOrNull { it.name == item.optString("captionPosition") } ?: CaptionPosition.BOTTOM,
-                item.optJSONObject("framing")?.let(::readFraming) ?: Framing(), item.optBoolean("isImage", false))
+                item.optJSONObject("framing")?.let(::readFraming) ?: Framing(), item.optBoolean("isImage", false), readFades(item))
         }
         val music = json.optJSONObject("music")?.let {
             MusicTrack(it.getString("uri"), it.getString("name"), it.getLong("duration"),
-                it.optDouble("volume", 0.35).toFloat(), it.optBoolean("repeat", true))
+                it.optDouble("volume", 0.35).toFloat(), it.optBoolean("repeat", true), readFades(it))
         }
         // Projects from v1/v2 were always rendered 16:9.
         val format = AspectFormat.entries.firstOrNull { it.name == json.optString("format") } ?: AspectFormat.HORIZONTAL
-        return Project(clips, music, format)
+        return Project(clips, music, format, Transition(
+            TransitionType.entries.firstOrNull { it.name == json.optString("transition") } ?: TransitionType.NONE,
+            json.optLong("transitionMs", 600).coerceIn(200, 2000)))
     }
+
+    private fun readFades(json: JSONObject) = AudioFades(json.optLong("fadeIn", 0).coerceIn(0, 5000), json.optLong("fadeOut", 0).coerceIn(0, 5000))
 
     private fun readFraming(json: JSONObject) = Framing(
         FitMode.entries.firstOrNull { it.name == json.optString("mode") } ?: FitMode.FIT,
@@ -44,14 +48,15 @@ class ProjectStore(context: Context) {
             items.put(JSONObject().put("id", clip.id).put("uri", clip.uri).put("name", clip.name)
                 .put("isImage", clip.isImage).put("duration", clip.sourceDurationMs).put("start", clip.startMs)
                 .put("end", clip.endMs).put("muted", clip.muted).put("volume", clip.volume)
+                .put("fadeIn", clip.audioFades.inMs).put("fadeOut", clip.audioFades.outMs)
                 .put("caption", clip.caption).put("captionPosition", clip.captionPosition.name)
                 .put("framing", JSONObject().put("mode", clip.framing.mode.name).put("zoom", clip.framing.zoom)
                     .put("x", clip.framing.offsetX).put("y", clip.framing.offsetY)))
         }
-        val json = JSONObject().put("version", 4).put("format", project.format.name).put("clips", items)
+        val json = JSONObject().put("version", 5).put("transition", project.transition.type.name).put("transitionMs", project.transition.durationMs).put("format", project.format.name).put("clips", items)
         project.music?.let {
             json.put("music", JSONObject().put("uri", it.uri).put("name", it.name)
-                .put("duration", it.durationMs).put("volume", it.volume).put("repeat", it.repeat))
+                .put("duration", it.durationMs).put("volume", it.volume).put("repeat", it.repeat).put("fadeIn", it.fades.inMs).put("fadeOut", it.fades.outMs))
         }
         val stream = file.startWrite()
         try {

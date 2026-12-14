@@ -15,6 +15,7 @@ data class Clip(
     val captionPosition: CaptionPosition = CaptionPosition.BOTTOM,
     val framing: Framing = Framing(),
     val isImage: Boolean = false,
+    val audioFades: AudioFades = AudioFades(),
 ) {
     init {
         require(sourceDurationMs > 0)
@@ -45,6 +46,7 @@ data class MusicTrack(
     val durationMs: Long,
     val volume: Float = 0.35f,
     val repeat: Boolean = true,
+    val fades: AudioFades = AudioFades(),
 ) {
     init {
         require(durationMs >= Clip.MIN_CLIP_MS)
@@ -108,6 +110,7 @@ data class Project(
     val clips: List<Clip> = emptyList(),
     val music: MusicTrack? = null,
     val format: AspectFormat = AspectFormat.HORIZONTAL,
+    val transition: Transition = Transition(),
 ) {
     val durationMs: Long get() = clips.sumOf { it.durationMs }
     fun clipStartMs(id: String): Long {

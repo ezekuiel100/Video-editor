@@ -1,6 +1,6 @@
 # Editor Mobile — Android
 
-Versão 0.5 do editor em Kotlin, Jetpack Compose e Media3, independente do aplicativo Windows em Odin. Android 10 ou superior (API 29).
+Versão 0.6 do editor em Kotlin, Jetpack Compose e Media3, independente do aplicativo Windows em Odin. Android 10 ou superior (API 29).
 
 ## Recursos desta etapa
 
@@ -12,6 +12,8 @@ Versão 0.5 do editor em Kotlin, Jetpack Compose e Media3, independente do aplic
 - Ajustar o volume original de cada clipe, de 0 a 100%.
 - Texto por clipe (até 120 caracteres, no topo, centro ou rodapé), na prévia e no vídeo exportado.
 - Importar uma música, com volume separado e opção de repetir até o fim do projeto.
+- **Transições**, abaixo da timeline: corte direto, passagem pelo preto ou pelo branco, de 0,2 a 2 segundos, entre todos os clipes. A duração total não muda; cada metade é limitada à metade do clipe vizinho. Não há sobreposição/crossfade de imagens nesta versão.
+- **Fades** na barra do clipe e **Fades da música** abaixo da trilha: entrada e saída independentes de 0 a 5 segundos. Zero desativa. Cada lado é limitado à metade do áudio editado. Na música repetida, os fades ocorrem somente no começo/fim da trilha completa; sem repetição, acompanham o fim real da música. Cortar/dividir preserva os valores e os adapta à nova duração. Tudo é salvo, pode ser desfeito e se aplica na prévia/exportação.
 - Desfazer as últimas 30 edições durante a sessão.
 - Salvamento automático de um projeto local, incluindo música, volumes e textos. Projetos da versão 0.1 são lidos automaticamente.
 - Formato do projeto: vertical 9:16, quadrado 1:1 ou horizontal 16:9. Um projeto novo adota o formato do primeiro vídeo importado.
@@ -55,7 +57,7 @@ Na seção **MÚSICA**, abaixo das ferramentas, use **+ Música** para importar 
 
 ## Limites e próximas etapas
 
-Esta etapa trabalha com uma sequência de vídeos e fotos, texto e uma faixa de música. Transições, efeitos avançados, enquadramento animado e recursos de IA ainda não foram implementados. Os projetos Android não abrem arquivos `.ovp` do desktop. A música ainda não tem corte, deslocamento nem fades; o texto usa estilo e tamanho fixos, proporcionais à imagem. Fotos são estáticas, incluindo arquivos animados, e usam 30 quadros por segundo na exportação.
+Esta etapa trabalha com uma sequência de vídeos e fotos, texto e uma faixa de música. Efeitos avançados, enquadramento animado e recursos de IA ainda não foram implementados. Os projetos Android não abrem arquivos `.ovp` do desktop. A música ainda não tem corte nem deslocamento; o texto usa estilo e tamanho fixos, proporcionais à imagem. Fotos são estáticas, incluindo arquivos animados, e usam 30 quadros por segundo na exportação.
 
 A exportação acontece somente com o editor visível e é cancelada quando ele vai para segundo plano. O formato e o desempenho dependem dos decodificadores/codificadores do aparelho; mídias incompatíveis mostram erro. A resolução solicitada pode ser adaptada pelo Media3 ao que o codificador suporta. O enquadramento é fixo durante o clipe; para mudá-lo no meio, divida o clipe. Projetos da versão 0.2 abrem em 16:9 com enquadramento **Ajustar**.
 
@@ -69,6 +71,8 @@ A exportação acontece somente com o editor visível e é cancelada quando ele 
 - `MainActivity.kt`: interface e reprodução da sequência.
 
 ## Validação desta versão
+
+Na versão 0.6, os 25 testes unitários, `lintDebug` e `assembleDebug` passaram. A exportação no emulador confirmou passagem pelo preto nas bordas de 2,5 e 5,5 segundos, sem alterar os 7,498 segundos do projeto. Análise do áudio com tons distintos confirmou fades de 1 segundo no clipe aparado e na trilha repetida, mantendo a música em volume constante nas repetições intermediárias. Os controles e valores salvos foram conferidos após reiniciar o aplicativo. Ainda falta validação em celular físico.
 
 Na versão 0.5, `testDebugUnitTest` (20 testes), `lintDebug` e `assembleDebug` passaram. No emulador foram conferidos miniaturas de foto/vídeo, zoom, arraste nos dois sentidos, novos horários dos clipes, restauração da ordem ao reiniciar e desfazer a reordenação. Os testes de ordem rejeitam IDs ausentes, duplicados ou antigos e verificam preservação das edições e da duração total. Testes em aparelho físico e com projetos longos ainda são necessários.
 
