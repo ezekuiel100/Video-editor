@@ -205,33 +205,13 @@ private fun EditorScreen(model: EditorViewModel = viewModel()) {
                 },
                 valueRange = 0f..selected.durationMs.toFloat(), enabled = !model.busy)
 
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("SEQUÊNCIA", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
-                Text("${clips.size} clipe(s)", color = Color.Gray, style = MaterialTheme.typography.labelSmall)
-            }
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                clips.forEachIndexed { index, clip ->
-                    val active = clip.id == model.selectedId
-                    Column(Modifier.width(132.dp).height(96.dp)
-                        .background(if (active) Color(0xFF293620) else Panel, RoundedCornerShape(12.dp))
-                        .border(1.dp, if (active) Accent else Color(0xFF30333F), RoundedCornerShape(12.dp))
-                        .clickable(enabled = !model.busy) {
-                            player.pause(); model.select(clip.id)
-                            val target = project.clipStartMs(clip.id)
-                            player.seekTo(target); position = target
-                        }.padding(12.dp),
-                        verticalArrangement = Arrangement.SpaceBetween) {
-                        Text("%02d  /  %s".format(index + 1, if (clip.isImage) "FOTO" else if (clip.muted) "SEM ÁUDIO" else "VÍDEO"),
-                            color = if (active) Accent else Color.Gray, style = MaterialTheme.typography.labelSmall)
-                        Text(clip.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-                        Text(timeLabel(clip.durationMs), style = MaterialTheme.typography.labelLarge)
-                    }
-                }
-                OutlinedButton(onClick = { picker.launch(arrayOf("video/*")) }, enabled = !model.busy,
-                    modifier = Modifier.height(96.dp), shape = RoundedCornerShape(12.dp)) {
-                    Icon(Icons.Outlined.Add, null); Text("Vídeos")
-                }
-            }
+            EditorTimeline(clips, model.selectedId, position, enabled = !model.busy && framingDraft == null,
+                onSelect = { clip ->
+                    player.pause(); model.select(clip.id)
+                    val target = project.clipStartMs(clip.id)
+                    player.seekTo(target); position = target
+                }, onDragStart = { player.pause() }, onReorder = model::reorder,
+                onAddVideos = { picker.launch(arrayOf("video/*")) })
             OutlinedButton(onClick = { photoPicker.launch(arrayOf("image/*")) }, enabled = !model.busy) {
                 Icon(Icons.Outlined.Add, null); Text("Fotos")
             }

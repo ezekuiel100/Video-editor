@@ -1,6 +1,6 @@
 # Editor Mobile — Android
 
-Versão 0.4 do editor em Kotlin, Jetpack Compose e Media3, independente do aplicativo Windows em Odin. Android 10 ou superior (API 29).
+Versão 0.5 do editor em Kotlin, Jetpack Compose e Media3, independente do aplicativo Windows em Odin. Android 10 ou superior (API 29).
 
 ## Recursos desta etapa
 
@@ -8,6 +8,7 @@ Versão 0.4 do editor em Kotlin, Jetpack Compose e Media3, independente do aplic
 - Importar fotos pelo botão **Fotos**, misturando fotos e vídeos na sequência. Cada foto começa com 3 segundos; selecione-a e use **Duração** para definir de 0,1 a 300 segundos, aceitando vírgula ou ponto decimal. Texto, música e enquadramento também se aplicam às fotos. A duração é salva e pode ser desfeita.
 - Prévia da sequência com áudio, reprodução/pausa e cursor por clipe.
 - Selecionar, ordenar, aparar, dividir, silenciar e excluir clipes.
+- Timeline com miniaturas de fotos/vídeos, horário de início, duração e cursor de reprodução. O controle **Zoom** amplia ou reduz os blocos por duração (com largura mínima/máxima para facilitar o toque). Deslize para navegar; segure um clipe e arraste para reordenar, aproximando das bordas para rolar. Soltar salva uma única edição, que pode ser desfeita. As miniaturas representam o arquivo de origem, sem texto ou enquadramento aplicado; falhas de leitura mostram um marcador.
 - Ajustar o volume original de cada clipe, de 0 a 100%.
 - Texto por clipe (até 120 caracteres, no topo, centro ou rodapé), na prévia e no vídeo exportado.
 - Importar uma música, com volume separado e opção de repetir até o fim do projeto.
@@ -68,6 +69,8 @@ A exportação acontece somente com o editor visível e é cancelada quando ele 
 - `MainActivity.kt`: interface e reprodução da sequência.
 
 ## Validação desta versão
+
+Na versão 0.5, `testDebugUnitTest` (20 testes), `lintDebug` e `assembleDebug` passaram. No emulador foram conferidos miniaturas de foto/vídeo, zoom, arraste nos dois sentidos, novos horários dos clipes, restauração da ordem ao reiniciar e desfazer a reordenação. Os testes de ordem rejeitam IDs ausentes, duplicados ou antigos e verificam preservação das edições e da duração total. Testes em aparelho físico e com projetos longos ainda são necessários.
 
 Na versão 0.4, os 18 testes unitários, `lintDebug` e `assembleDebug` passaram. Os testes de fotos cobrem mudança de duração após divisão, preservação de texto/enquadramento e rejeição de duração zero. A validação de fotos em aparelho físico ainda está pendente.
 

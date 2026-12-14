@@ -146,6 +146,11 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         val next = clips.toMutableList()
         val item = next.removeAt(index); next.add(target, item); commit(next)
     }
+    fun reorder(ids: List<String>) {
+        if (ids == clips.map { it.id }) return
+        val next = reorderedClips(clips, ids) ?: return
+        commit(next)
+    }
     fun remove() = commit(clips.filterNot { it.id == selectedId })
     fun toggleMute() = commit(clips.map { if (it.id == selectedId) it.copy(muted = !it.muted) else it })
 
