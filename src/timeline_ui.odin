@@ -399,9 +399,9 @@ draw_timeline :: proc(r: rl.Rectangle) {
 	ew_cursor := false // mouse sobre uma borda de aparo -> cursor de redimensionar
 	g_sel_fi = {-1, -1}; g_sel_fo = {-1, -1}; g_sel_volbar = {} // alças do selecionado (repovoadas abaixo)
 	rl.BeginScissorMode(i32(rows_clip.x), i32(rows_clip.y), i32(rows_clip.width), i32(rows_clip.height))
-	for i in 0 ..< nsegs {
+	for i := 0; i < nsegs; {
 		sg := &segs[i]
-		if !seg_ready(i) do continue
+		if !seg_ready(i) { i += 1; continue }
 		c := seg_src(i) // a mídia-fonte (textura, áudio, nome)
 		x := tl_x(sg.start)
 		w := sg.dur * pps()
@@ -536,9 +536,14 @@ draw_timeline :: proc(r: rl.Rectangle) {
 			rl.DrawLineEx({xr.x + 4, xr.y + 4}, {xr.x + 10, xr.y + 10}, 1.6, rl.WHITE)
 			rl.DrawLineEx({xr.x + 10, xr.y + 4}, {xr.x + 4, xr.y + 10}, 1.6, rl.WHITE)
 			if clicked(xr) {
-				if track_locked[segs[i].track] { set_toast("Trilha bloqueada") }
-				else do remove_seg(i, !alt_down())
 				consumed = true
+				if track_locked[segs[i].track] {
+					set_toast("Trilha bloqueada")
+				} else {
+					remove_seg(i, mag_on(segs[i].track) || !alt_down())
+					vc = view_seg()
+					continue
+				}
 			}
 		}
 
@@ -622,6 +627,7 @@ draw_timeline :: proc(r: rl.Rectangle) {
 
 		// divisória no início do segmento (mostra o corte entre segmentos vizinhos, na trilha dele)
 		if i > 0 do rl.DrawLineEx({x, track_y(sg.track)}, {x, track_y(sg.track) + th(sg.track)}, 1, SUNK)
+		i += 1
 	}
 
 	// SEGUNDO PASSO: indicadores de transição/fade POR CIMA de todos os blocos (senão um
