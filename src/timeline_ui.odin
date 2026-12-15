@@ -320,6 +320,7 @@ draw_timeline :: proc(r: rl.Rectangle) {
 	// fundo + cabeçalho de cada trilha visível, RECORTADO ao viewport rolável (o scroll vertical
 	// desliza as trilhas sob a faixa de efeitos/bandas sem vazar por cima delas)
 	in_hdr_view := rl.CheckCollisionPointRec(rl.GetMousePosition(), { r.x, rows_top, LANE_X, rows_vh })
+	ns_cursor := false // hover/arrasto do pegador de altura de trilha -> cursor RESIZE_NS
 	rl.BeginScissorMode(i32(r.x), i32(rows_top), i32(r.width), i32(rows_vh))
 	for row in 0 ..< nrows {
 		t := track_of_row(row)
@@ -350,7 +351,7 @@ draw_timeline :: proc(r: rl.Rectangle) {
 		// feedback do pegador: linha accent no hover/arrasto
 		hot := track_resize == t || (track_resize < 0 && in_hdr_view && hovered(hz) && st.drag == .None && modal == .None)
 		if hot {
-			rl.SetMouseCursor(.RESIZE_NS)
+			ns_cursor = true
 			rl.DrawRectangleRec({ r.x, ly + lh - 1, LANE_X, 2 }, ACCENT)
 		}
 	}
@@ -723,7 +724,7 @@ draw_timeline :: proc(r: rl.Rectangle) {
 					consumed = true
 				}
 			}
-			if hg || is_sel do ew_cursor = true
+			if hg || (st.drag == .TransDur && drag_clip == i && sel_trans_kind == 1) do ew_cursor = true
 			if !consumed && in_rows && !track_locked[segs[i].track] && st.drag == .None && rl.IsMouseButtonPressed(.LEFT) && hovered(grip) {
 				sel_trans = i; sel_trans_kind = 1; selected = -1; bin_sel = -1
 				st.drag = .TransDur; drag_clip = i; consumed = true
@@ -748,7 +749,7 @@ draw_timeline :: proc(r: rl.Rectangle) {
 					consumed = true
 				}
 			}
-			if hg || is_sel do ew_cursor = true
+			if hg || (st.drag == .TransDur && drag_clip == i && sel_trans_kind == 2) do ew_cursor = true
 			if !consumed && in_rows && !track_locked[segs[i].track] && st.drag == .None && rl.IsMouseButtonPressed(.LEFT) && hovered(grip) {
 				sel_trans = i; sel_trans_kind = 2; selected = -1; bin_sel = -1
 				st.drag = .TransDur; drag_clip = i; consumed = true
@@ -806,7 +807,8 @@ draw_timeline :: proc(r: rl.Rectangle) {
 	on_handle :: proc(mp, pt: rl.Vector2) -> bool { return pt.x >= 0 && abs(mp.x-pt.x) < 8 && abs(mp.y-pt.y) < 8 }
 	over_audio := hovered(rows_clip) && ((g_sel_volbar.width > 0 && hovered(g_sel_volbar)) || on_handle(mp2, g_sel_fi) || on_handle(mp2, g_sel_fo))
 	dragging_audio := st.drag == .Vol || st.drag == .FadeIn || st.drag == .FadeOut
-	if blade_mode && over_lanes do rl.SetMouseCursor(.CROSSHAIR)
+	if ns_cursor do rl.SetMouseCursor(.RESIZE_NS)
+	else if blade_mode && over_lanes do rl.SetMouseCursor(.CROSSHAIR)
 	else if over_audio || dragging_audio do rl.SetMouseCursor(.POINTING_HAND)
 	else do rl.SetMouseCursor(ew_cursor || drag_trim != 0 ? .RESIZE_EW : .DEFAULT)
 
