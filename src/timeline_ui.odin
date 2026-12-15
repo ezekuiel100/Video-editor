@@ -319,6 +319,7 @@ draw_timeline :: proc(r: rl.Rectangle) {
 	if track_resize >= 0 && !rl.IsMouseButtonDown(.LEFT) { track_resize = -1; dirty = true } // altura vai no .ovp
 	// fundo + cabeçalho de cada trilha visível, RECORTADO ao viewport rolável (o scroll vertical
 	// desliza as trilhas sob a faixa de efeitos/bandas sem vazar por cima delas)
+	in_hdr_view := rl.CheckCollisionPointRec(rl.GetMousePosition(), { r.x, rows_top, LANE_X, rows_vh })
 	rl.BeginScissorMode(i32(r.x), i32(rows_top), i32(r.width), i32(rows_vh))
 	for row in 0 ..< nrows {
 		t := track_of_row(row)
@@ -330,7 +331,7 @@ draw_timeline :: proc(r: rl.Rectangle) {
 		// PEGADOR de altura na borda de baixo do cabeçalho (6px, abaixo dos botões M/cadeado/olho
 		// que terminam em lh-6). Press tratado ANTES do header p/ ter prioridade sobre eles.
 		hz := rl.Rectangle{ r.x, ly + lh - 3, LANE_X, 6 }
-		if track_resize < 0 && rl.IsMouseButtonPressed(.LEFT) && hovered(hz) &&
+		if track_resize < 0 && in_hdr_view && rl.IsMouseButtonPressed(.LEFT) && hovered(hz) &&
 		   st.drag == .None && !tl_split_drag && !md_split_drag && modal == .None {
 			track_resize = t
 		}
@@ -338,7 +339,7 @@ draw_timeline :: proc(r: rl.Rectangle) {
 			track_h[t] = clamp(rl.GetMousePosition().y - ly, TRACK_H_MIN, TRACK_H_MAX)
 			lh = th(t)
 		}
-		draw_track_header({ r.x, ly, LANE_X, lh }, label, t)
+		draw_track_header({ r.x, ly, LANE_X, lh }, label, t, in_hdr_view)
 		// Fundo neutro: a cor identifica o tipo no rótulo e nos clipes, não na faixa inteira.
 		lane_col := row % 2 == 0 ? LANE_A : LANE_B
 		rl.DrawRectangleRec({ r.x + LANE_X, ly, r.width - LANE_X, lh }, lane_col)
@@ -347,7 +348,7 @@ draw_timeline :: proc(r: rl.Rectangle) {
 		if track_muted[t]  do rl.DrawRectangleRec({ r.x + LANE_X, ly, r.width - LANE_X, lh }, alpha(DANGER_D, 24))  // tint muda
 		if track_hidden[t] do rl.DrawRectangleRec({ r.x + LANE_X, ly, r.width - LANE_X, lh }, alpha(TRACK_HIDDEN, 30))  // tint oculta
 		// feedback do pegador: linha accent no hover/arrasto
-		hot := track_resize == t || (track_resize < 0 && hovered(hz) && st.drag == .None && modal == .None)
+		hot := track_resize == t || (track_resize < 0 && in_hdr_view && hovered(hz) && st.drag == .None && modal == .None)
 		if hot {
 			rl.SetMouseCursor(.RESIZE_NS)
 			rl.DrawRectangleRec({ r.x, ly + lh - 1, LANE_X, 2 }, ACCENT)
@@ -397,6 +398,7 @@ draw_timeline :: proc(r: rl.Rectangle) {
 	// o loop de segmentos ignorar; a seleção/arraste do efeito é tratada em draw_fx_on_tracks.
 	if !consumed && st.drag == .None && modal == .None && rl.IsMouseButtonPressed(.LEFT) && fx_bar_at(rl.GetMousePosition()) >= 0 do consumed = true
 	ew_cursor := false // mouse sobre uma borda de aparo -> cursor de redimensionar
+	in_rows := rl.CheckCollisionPointRec(rl.GetMousePosition(), rows_clip)
 	g_sel_fi = {-1, -1}; g_sel_fo = {-1, -1}; g_sel_volbar = {} // alças do selecionado (repovoadas abaixo)
 	rl.BeginScissorMode(i32(rows_clip.x), i32(rows_clip.y), i32(rows_clip.width), i32(rows_clip.height))
 	for i := 0; i < nsegs; {
@@ -526,18 +528,18 @@ draw_timeline :: proc(r: rl.Rectangle) {
 			rl.DrawRectangleRec({vr.x + 1, vr.y + 3, 3, vr.height - 6}, ACCENT)
 			rl.DrawRectangleRec({vr.x + vr.width - 4, vr.y + 3, 3, vr.height - 6}, ACCENT)
 		}
-		// detecta o mouse nas bordas p/ trocar o cursor (aparar) — só fora de arrasto
-		if st.drag == .None && w > 16 && rl.CheckCollisionPointRec(rl.GetMousePosition(), vr) {
+		// detecta o mouse nas bordas p/ trocar o cursor (aparar) — só fora de arrasto e dentro da viewport
+		if in_rows && st.drag == .None && w > 16 && rl.CheckCollisionPointRec(rl.GetMousePosition(), vr) {
 			mx := rl.GetMousePosition().x
 			if mx - vr.x < 6 || (vr.x + vr.width) - mx < 6 do ew_cursor = true
 		}
 		// botãozinho de remover (x) no segmento selecionado
 		if sel && w > 26 {
 			xr := rl.Rectangle{ vr.x + vr.width - 18, vr.y + 2, 14, 14 }
-			rl.DrawRectangleRounded(xr, 0.4, 4, hovered(xr) ? PLAYHEAD : alpha(GRIP, 220))
+			rl.DrawRectangleRounded(xr, 0.4, 4, (in_rows && hovered(xr)) ? PLAYHEAD : alpha(GRIP, 220))
 			rl.DrawLineEx({xr.x + 4, xr.y + 4}, {xr.x + 10, xr.y + 10}, 1.6, rl.WHITE)
 			rl.DrawLineEx({xr.x + 10, xr.y + 4}, {xr.x + 4, xr.y + 10}, 1.6, rl.WHITE)
-			if clicked(xr) {
+			if in_rows && clicked(xr) {
 				consumed = true
 				if track_locked[segs[i].track] {
 					set_toast("Trilha bloqueada")
@@ -641,11 +643,12 @@ draw_timeline :: proc(r: rl.Rectangle) {
 		sg := &segs[i]
 		x := tl_x(sg.start); w := sg.dur * pps()
 		vr := rl.Rectangle{ x, track_y(sg.track) + 4, w, th(sg.track) - 8 }
-		xbtn :: proc(xr: rl.Rectangle) -> bool {
-			rl.DrawRectangleRounded(xr, 0.4, 4, hovered(xr) ? PLAYHEAD : alpha(GRIP, 235))
+		if vr.y + vr.height < rows_clip.y || vr.y > rows_clip.y + rows_clip.height do continue
+		xbtn :: proc(xr: rl.Rectangle, in_view: bool) -> bool {
+			rl.DrawRectangleRounded(xr, 0.4, 4, (in_view && hovered(xr)) ? PLAYHEAD : alpha(GRIP, 235))
 			rl.DrawLineEx({xr.x+4,xr.y+4},{xr.x+10,xr.y+10},1.7,rl.WHITE)
 			rl.DrawLineEx({xr.x+10,xr.y+4},{xr.x+4,xr.y+10},1.7,rl.WHITE)
-			return clicked(xr)
+			return in_view && clicked(xr)
 		}
 		// dissolver: PASTILHA compacta com ícone de crossfade centrada no corte (o bloco
 		// âmbar largo antigo tapava os clipes). Hover/seleção mostram a EXTENSÃO real do
@@ -660,7 +663,7 @@ draw_timeline :: proc(r: rl.Rectangle) {
 			dragging := st.drag == .TransDur && drag_clip == i && sel_trans_kind == 0
 			bw := f32(26); bh := min(vr.height - 8, 26)
 			badge := rl.Rectangle{ cut - bw/2, vr.y + (vr.height - bh)/2, bw, bh }
-			hb := hovered(badge) && st.drag == .None
+			hb := in_rows && hovered(badge) && st.drag == .None
 			amber := trans_badge_col(mode)
 			// extensão real do crossfade: visível só no hover/seleção/arrasto (não polui)
 			if hb || is_sel || dragging {
@@ -682,21 +685,21 @@ draw_timeline :: proc(r: rl.Rectangle) {
 				eR := rl.Rectangle{ ext.x + ext.width - 5, vr.y, 10, vr.height }
 				rl.DrawRectangleRounded({ ext.x - 2.5, vr.y + vr.height/2 - 9, 5, 18 }, 0.5, 4, amber)
 				rl.DrawRectangleRounded({ ext.x + ext.width - 2.5, vr.y + vr.height/2 - 9, 5, 18 }, 0.5, 4, amber)
-				if hovered(eL) || hovered(eR) || dragging do ew_cursor = true
+				if (in_rows && (hovered(eL) || hovered(eR))) || dragging do ew_cursor = true
 				txt_c(rl.TextFormat("%.1fs", f64(td)), cut, badge.y + bh + 3, FS_XS, amber)
-				if xbtn({ cut - 7, vr.y + 2, 14, 14 }) {
+				if xbtn({ cut - 7, vr.y + 2, 14, 14 }, in_rows) {
 					if track_locked[segs[i].track] { set_toast("Trilha bloqueada") }
 					else { segs[i].trans = 0; segs[i].trans_mode = 0; sel_trans = -1; set_toast("Transição removida") }
 					consumed = true
 				}
-				if !consumed && !track_locked[segs[i].track] && st.drag == .None && rl.IsMouseButtonPressed(.LEFT) && (hovered(eL) || hovered(eR)) {
+				if !consumed && in_rows && !track_locked[segs[i].track] && st.drag == .None && rl.IsMouseButtonPressed(.LEFT) && (hovered(eL) || hovered(eR)) {
 					st.drag = .TransDur; drag_clip = i; consumed = true
 				}
 				// clique na região selecionada não vira arrasto/seleção de clipe
-				if !consumed && st.drag == .None && clicked(ext) do consumed = true
+				if !consumed && in_rows && st.drag == .None && clicked(ext) do consumed = true
 			}
 			// clique na pastilha = seleciona a transição (tira a seleção de clipe/bin)
-			if !consumed && st.drag == .None && clicked(badge) {
+			if !consumed && in_rows && st.drag == .None && clicked(badge) {
 				sel_trans = i; sel_trans_kind = 0; selected = -1; bin_sel = -1; consumed = true
 			}
 		}
@@ -709,19 +712,19 @@ draw_timeline :: proc(r: rl.Rectangle) {
 			rl.DrawRectangleRec(reg, rl.Color{ 8, 8, 12, is_sel ? 165 : 120 })
 			rl.DrawLineEx({ vr.x, vr.y + vr.height - 3 }, { vr.x + fw2, vr.y + 3 }, 1.8, white)
 			grip := rl.Rectangle{ vr.x + fw2 - 3, vr.y + vr.height/2 - 9, 6, 18 }
-			hg := hovered(grip) && st.drag == .None
+			hg := in_rows && hovered(grip) && st.drag == .None
 			rl.DrawRectangleRounded(grip, 0.5, 4, (is_sel || hg) ? rl.WHITE : alpha(KNOB, 205))
 			if is_sel {
 				rl.DrawRectangleLinesEx(reg, 1.4, white)
 				txt_c(rl.TextFormat("%.1fs", f64(sg.vfin)), vr.x + fw2/2, reg.y + reg.height + 2, FS_XS, white)
-				if xbtn({ vr.x + 3, vr.y + 3, 14, 14 }) {
+				if xbtn({ vr.x + 3, vr.y + 3, 14, 14 }, in_rows) {
 					if track_locked[segs[i].track] { set_toast("Trilha bloqueada") }
 					else { segs[i].vfin = 0; sel_trans = -1; set_toast("Fade de entrada removido") }
 					consumed = true
 				}
 			}
 			if hg || is_sel do ew_cursor = true
-			if !consumed && !track_locked[segs[i].track] && st.drag == .None && rl.IsMouseButtonPressed(.LEFT) && hovered(grip) {
+			if !consumed && in_rows && !track_locked[segs[i].track] && st.drag == .None && rl.IsMouseButtonPressed(.LEFT) && hovered(grip) {
 				sel_trans = i; sel_trans_kind = 1; selected = -1; bin_sel = -1
 				st.drag = .TransDur; drag_clip = i; consumed = true
 			}
@@ -734,19 +737,19 @@ draw_timeline :: proc(r: rl.Rectangle) {
 			rl.DrawRectangleRec(reg, rl.Color{ 8, 8, 12, is_sel ? 165 : 120 })
 			rl.DrawLineEx({ reg.x, vr.y + 3 }, { reg.x + fw2, vr.y + vr.height - 3 }, 1.8, white)
 			grip := rl.Rectangle{ reg.x - 3, vr.y + vr.height/2 - 9, 6, 18 }
-			hg := hovered(grip) && st.drag == .None
+			hg := in_rows && hovered(grip) && st.drag == .None
 			rl.DrawRectangleRounded(grip, 0.5, 4, (is_sel || hg) ? rl.WHITE : alpha(KNOB, 205))
 			if is_sel {
 				rl.DrawRectangleLinesEx(reg, 1.4, white)
 				txt_c(rl.TextFormat("%.1fs", f64(sg.vfout)), reg.x + fw2/2, reg.y + reg.height + 2, FS_XS, white)
-				if xbtn({ reg.x + fw2 - 17, vr.y + 3, 14, 14 }) {
+				if xbtn({ reg.x + fw2 - 17, vr.y + 3, 14, 14 }, in_rows) {
 					if track_locked[segs[i].track] { set_toast("Trilha bloqueada") }
 					else { segs[i].vfout = 0; sel_trans = -1; set_toast("Fade de saída removido") }
 					consumed = true
 				}
 			}
 			if hg || is_sel do ew_cursor = true
-			if !consumed && !track_locked[segs[i].track] && st.drag == .None && rl.IsMouseButtonPressed(.LEFT) && hovered(grip) {
+			if !consumed && in_rows && !track_locked[segs[i].track] && st.drag == .None && rl.IsMouseButtonPressed(.LEFT) && hovered(grip) {
 				sel_trans = i; sel_trans_kind = 2; selected = -1; bin_sel = -1
 				st.drag = .TransDur; drag_clip = i; consumed = true
 			}
@@ -765,13 +768,13 @@ draw_timeline :: proc(r: rl.Rectangle) {
 			rl.DrawRectangleRec({ badge.x + 6, badge.y + 6, 8, bh - 12 }, rl.Color{ 90, 120, 150, 180 })
 			rl.DrawRectangleRec({ badge.x + 12, badge.y + 4, 8, bh - 8 }, rl.Color{ 210, 220, 232, 160 })
 			if is_sel {
-				if xbtn({ badge.x - 18, vr.y + 2, 14, 14 }) {
+				if xbtn({ badge.x - 18, vr.y + 2, 14, 14 }, in_rows) {
 					if track_locked[segs[i].track] { set_toast("Trilha bloqueada") }
 					else { segs[i].trans_mode = 0; sel_trans = -1; set_toast("Dissolve orgânico removido") }
 					consumed = true
 				}
 			}
-			if !consumed && st.drag == .None && clicked(badge) {
+			if !consumed && in_rows && st.drag == .None && clicked(badge) {
 				sel_trans = i; sel_trans_kind = 3; selected = -1; bin_sel = -1; consumed = true
 			}
 		}
@@ -781,10 +784,13 @@ draw_timeline :: proc(r: rl.Rectangle) {
 	for i in 0 ..< nsegs {
 		if !seg_ready(i) || !track_locked[segs[i].track] do continue
 		hvr := rl.Rectangle{ tl_x(segs[i].start), track_y(segs[i].track) + 4, segs[i].dur*pps(), th(segs[i].track) - 8 }
-		hx0 := max(hvr.x, clip_rect.x); hx1 := min(hvr.x + hvr.width, clip_rect.x + clip_rect.width)
-		if hx1 <= hx0 do continue
-		rl.BeginScissorMode(i32(hx0), i32(hvr.y), i32(hx1 - hx0), i32(hvr.height))
-		for xx := hvr.x - hvr.height; xx < hvr.x + hvr.width; xx += 9 {
+		hx0 := max(hvr.x, rows_clip.x); hx1 := min(hvr.x + hvr.width, rows_clip.x + rows_clip.width)
+		hy0 := max(hvr.y, rows_clip.y); hy1 := min(hvr.y + hvr.height, rows_clip.y + rows_clip.height)
+		if hx1 <= hx0 || hy1 <= hy0 do continue
+		rl.BeginScissorMode(i32(hx0), i32(hy0), i32(hx1 - hx0), i32(hy1 - hy0))
+		HSTEP :: f32(9)
+		n0 := math.floor((hx0 - hvr.height - hvr.x) / HSTEP)
+		for xx := hvr.x + n0 * HSTEP; xx < hx1; xx += HSTEP {
 			rl.DrawLineEx({ xx, hvr.y + hvr.height }, { xx + hvr.height, hvr.y }, 3, rl.Color{ 12, 14, 18, 140 })
 		}
 	}
@@ -841,6 +847,8 @@ draw_timeline :: proc(r: rl.Rectangle) {
 		}
 	}
 
+	// efeitos e vão pertencem às trilhas: recortam ao rows_clip (não vazam sobre régua/+trilha)
+	rl.BeginScissorMode(i32(rows_clip.x), i32(rows_clip.y), i32(rows_clip.width), i32(rows_clip.height))
 	draw_fx_on_tracks(rows_clip) // barras de EFEITO por cima dos clipes, na trilha de cada um
 
 	// vão selecionado: retângulo no buraco entre clipes + X p/ fechar (só no clique, não no hover)
@@ -856,17 +864,18 @@ draw_timeline :: proc(r: rl.Rectangle) {
 		rl.DrawRectangleRoundedLinesEx(gr, 0.06, 4, 2, gold)
 		if gr.width > 26 {
 			xr := rl.Rectangle{ gr.x + gr.width - 18, gr.y + 2, 14, 14 }
-			rl.DrawRectangleRounded(xr, 0.4, 4, hovered(xr) ? PLAYHEAD : alpha(GRIP, 220))
+			rl.DrawRectangleRounded(xr, 0.4, 4, (in_rows && hovered(xr)) ? PLAYHEAD : alpha(GRIP, 220))
 			rl.DrawLineEx({ xr.x + 4, xr.y + 4 }, { xr.x + 10, xr.y + 10 }, 1.6, rl.WHITE)
 			rl.DrawLineEx({ xr.x + 10, xr.y + 4 }, { xr.x + 4, xr.y + 10 }, 1.6, rl.WHITE)
-			if clicked(xr) {
+			if in_rows && clicked(xr) {
 				close_gap(gtr, gt0, gt1)
 				consumed = true
 			}
 		}
 	}
 
-	// guia da lâmina: linha âmbar + tesourinha no ponto onde o corte vai cair
+	// guia da lâmina: linha âmbar + tesourinha no ponto onde o corte vai cair (vai da régua à base)
+	rl.BeginScissorMode(i32(clip_rect.x), i32(clip_rect.y), i32(clip_rect.width), i32(clip_rect.height))
 	if blade_mode && over_lanes {
 		bx := clamp(rl.GetMousePosition().x, vlane.x, r.x + r.width)
 		blade_col := alpha(WARN, 235)
@@ -1090,7 +1099,7 @@ draw_new_track_zone :: proc(z: rl.Rectangle, aud: bool) {
 	}
 }
 
-draw_track_header :: proc(r: rl.Rectangle, name: cstring, t: int) {
+draw_track_header :: proc(r: rl.Rectangle, name: cstring, t: int, in_view := true) {
 	aud := is_audio_track(t)
 	rl.DrawRectangleRec(r, PANEL)
 	rl.DrawRectangle(i32(r.x + r.width) - 1, i32(r.y), 1, i32(r.height), LINE)
@@ -1105,7 +1114,7 @@ draw_track_header :: proc(r: rl.Rectangle, name: cstring, t: int) {
 	// estiver VAZIA (sem segmentos). Só as pontas removem sem precisar re-indexar as outras.
 	// Aparece ao passar o mouse no cabeçalho, logo depois do nome.
 	removable := is_audio_track(t) ? (t == MAXV + g_na - 1 && g_na > 1) : (t == g_nv - 1 && g_nv > 1)
-	if removable && hovered(r) {
+	if removable && in_view && hovered(r) {
 		empty := true
 		for i in 0 ..< nsegs do if segs[i].track == t { empty = false; break }
 		if empty do for i in 0 ..< nfx do if fxsegs[i].track == t { empty = false; break } // efeito na trilha também conta
@@ -1123,24 +1132,24 @@ draw_track_header :: proc(r: rl.Rectangle, name: cstring, t: int) {
 			}
 		}
 	}
-	hbtn :: proc(b: rl.Rectangle, ic: Icon, on: bool, on_col: rl.Color) -> bool {
-		hot := hovered(b)
+	hbtn :: proc(b: rl.Rectangle, ic: Icon, on: bool, on_col: rl.Color, ok: bool) -> bool {
+		hot := ok && hovered(b)
 		if hot do rl.DrawRectangleRounded(b, 0.3, 4, HOVER)
 		draw_icon(ic, b.x + b.width/2, b.y + b.height/2, 15, on ? on_col : (hot ? TEXT : MUTED))
-		return clicked(b)
+		return ok && clicked(b)
 	}
 	BW :: f32(22)
 	bx := r.x + r.width - 6 - BW
 	// MUTE (silencia todo o áudio da trilha)
-	if hbtn({ bx, cy - BW/2, BW, BW }, muted ? .VolumeMute : .Volume, muted, DANGER) do track_muted[t] = !track_muted[t]
+	if hbtn({ bx, cy - BW/2, BW, BW }, muted ? .VolumeMute : .Volume, muted, DANGER, in_view) do track_muted[t] = !track_muted[t]
 	bx -= BW + 2
 	// OLHO (esconde o vídeo da trilha no preview/export) — só em trilha de vídeo
 	if !aud {
-		if hbtn({ bx, cy - BW/2, BW, BW }, hidden ? .EyeOff : .Eye, hidden, INFO) do track_hidden[t] = !track_hidden[t]
+		if hbtn({ bx, cy - BW/2, BW, BW }, hidden ? .EyeOff : .Eye, hidden, INFO, in_view) do track_hidden[t] = !track_hidden[t]
 		bx -= BW + 2
 	}
 	// LOCK (bloqueia mover/aparar/cortar)
-	if hbtn({ bx, cy - BW/2, BW, BW }, locked ? .Lock : .Unlock, locked, LOCKED) {
+	if hbtn({ bx, cy - BW/2, BW, BW }, locked ? .Lock : .Unlock, locked, LOCKED, in_view) {
 		track_locked[t] = !track_locked[t]
 		if track_locked[t] {
 			for i in 0 ..< nsegs do if segs[i].track == t { // solta seleção/marcação

@@ -3116,6 +3116,7 @@ fx_bar_at :: proc(m: rl.Vector2) -> int {
 // dentro do recorte das trilhas (rows_clip); `clip` só p/ culling vertical.
 draw_fx_on_tracks :: proc(clip: rl.Rectangle) {
 	m := rl.GetMousePosition()
+	in_clip := rl.CheckCollisionPointRec(m, clip)
 	i := 0
 	for i < nfx {
 		f := &fxsegs[i]
@@ -3132,17 +3133,17 @@ draw_fx_on_tracks :: proc(clip: rl.Rectangle) {
 		nx := has_x ? bar.x + 20 : bar.x + 8 // nome desloca p/ dar espaço ao × (à ESQUERDA)
 		txt(fxlib_name(f.kind), nx, bar.y + 5, FS_XS, rl.Color{ 248, 240, 210, 255 })
 		xr := rl.Rectangle{ bar.x + 2, bar.y + 2, 16, 16 } // × à ESQUERDA (não colide com a alça de aparo)
-		over_x := has_x && rl.CheckCollisionPointRec(m, xr)
+		over_x := in_clip && has_x && rl.CheckCollisionPointRec(m, xr)
 		if has_x {
 			txt_c("×", xr.x + xr.width/2, xr.y + 1, FS_LG, rl.Color{ 245, 220, 205, 255 })
-			if clicked(xr) { remove_fxseg(i); continue } // não incrementa i (o próximo desceu p/ cá)
+			if in_clip && clicked(xr) { remove_fxseg(i); continue } // não incrementa i (o próximo desceu p/ cá)
 		}
 		// ALÇA DE APARO na borda direita (redimensionar a duração do efeito)
 		grip := rl.Rectangle{ bar.x + bar.width - 8, bar.y, 8, bar.height }
 		if sel do rl.DrawRectangleRec({ bar.x + bar.width - 3, bar.y + 3, 2, bar.height - 6 }, rl.Color{ 250, 230, 160, 255 })
-		near_grip := rl.CheckCollisionPointRec(m, grip)
+		near_grip := in_clip && rl.CheckCollisionPointRec(m, grip)
 		if near_grip do rl.SetMouseCursor(.RESIZE_EW)
-		if modal == .None && st.drag == .None && !tl_marquee && !over_x && rl.IsMouseButtonPressed(.LEFT) && rl.CheckCollisionPointRec(m, bar) {
+		if in_clip && modal == .None && st.drag == .None && !tl_marquee && !over_x && rl.IsMouseButtonPressed(.LEFT) && rl.CheckCollisionPointRec(m, bar) {
 			if track_locked[f.track] {
 				set_toast("Trilha bloqueada")
 			} else {
