@@ -512,10 +512,12 @@ update :: proc() {
 			sg.trans = clamp(half * 2, 0.2, trans_max(drag_clip))
 		}
 	} else if st.drag == .Vol && drag_clip >= 0 && drag_clip < nsegs && !track_locked[segs[drag_clip].track] {
-		frac := clamp((g_vby1 - m.y) / (g_vby1 - g_vby0), 0, 1) // base=0, topo=VOL_MAX
-		v := frac * VOL_MAX
-		if abs(v - 1) < 0.06 * VOL_MAX do v = 1 // gruda em 100%
-		segs[drag_clip].vol = v
+		if g_vby1 > g_vby0 {
+			frac := clamp((g_vby1 - m.y) / (g_vby1 - g_vby0), 0, 1) // base=0, topo=VOL_MAX
+			v := frac * VOL_MAX
+			if abs(v - 1) < 0.06 * VOL_MAX do v = 1 // gruda em 100%
+			segs[drag_clip].vol = v
+		}
 	} else if st.drag == .PreviewMove && drag_clip >= 0 && drag_clip < nsegs && g_frame.width > 0 {
 		sg := &segs[drag_clip]
 		ccx := m.x - prev_grab.x; ccy := m.y - prev_grab.y // move o centro do clipe no preview

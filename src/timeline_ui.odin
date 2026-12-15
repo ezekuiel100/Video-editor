@@ -418,9 +418,9 @@ draw_timeline :: proc(r: rl.Rectangle) {
 		// altura padrão a conta dá exatamente o visual de sempre (tira 27px, onda WAVE_H).
 		FILM_BASE :: f32(27)  // tira na trilha padrão (avail 49 = 27 de imagem + 22 de onda)
 		FILM_MAX  :: f32(96)  // além disso a miniatura não ganha nada em legibilidade
-		avail := vr.height - 15 // abaixo da barra de título
+		avail := max(f32(0), vr.height - 15) // abaixo da barra de título
 		film := clamp(FILM_BASE + max(0, avail - 49) * 0.25, 0, FILM_MAX)
-		wave_h := alike ? avail : (c.has_audio ? clamp(avail - film, WAVE_H, max(WAVE_H, avail)) : 0)
+		wave_h := alike ? avail : (c.has_audio ? clamp(avail - film, min(WAVE_H, avail), avail) : 0)
 		// clipe de texto: mostra o conteúdo centralizado (sem miniaturas)
 		if c.is_text && w > 30 {
 			label := c.is_caps ? (len(c.caps) > 0 ? c.caps[0].text : "Legendas") : c.text
@@ -431,24 +431,26 @@ draw_timeline :: proc(r: rl.Rectangle) {
 		if w > 20 && !alike && !c.is_text {
 			pth := prof_beg(.Tl_Thumb); defer prof_end(.Tl_Thumb, pth)
 			sy := vr.y + 15
-			sh := vr.height - 15 - wave_h
-			if c.thumbs_ready && c.nthumbs > 0 {
-				tw := (f32(THUMB_W) / f32(THUMB_H)) * sh // largura de cada miniatura (mantém 16:9)
-				vis0 := max(vr.x, clip_rect.x)
-				vis1 := min(vr.x + vr.width, clip_rect.x + clip_rect.width)
-				s := max(0, int((vis0 - vr.x) / tw)) // 1ª miniatura visível (grade a partir de vr.x)
-				for {
-					sx := vr.x + f32(s) * tw
-					if sx >= vis1 do break
-					ct := (tl_t(sx + tw * 0.5) - sg.start) * seg_speed(i) + sg.in_off // tempo da fonte no meio do slot
-					ti := clamp(int(ct / c.thumb_dt), 0, c.nthumbs - 1)
-					dw := min(tw, (vr.x + vr.width) - sx) // recorta a última no fim do clipe
-					if dw <= 0.5 do break
-					rl.DrawTexturePro(c.thumbs[ti], {0, 0, THUMB_W, THUMB_H}, {sx, sy, dw, sh}, {0, 0}, 0, rl.WHITE)
-					s += 1
+			sh := avail - wave_h
+			if sh >= 4 {
+				if c.thumbs_ready && c.nthumbs > 0 {
+					tw := (f32(THUMB_W) / f32(THUMB_H)) * sh // largura de cada miniatura (mantém 16:9)
+					vis0 := max(vr.x, clip_rect.x)
+					vis1 := min(vr.x + vr.width, clip_rect.x + clip_rect.width)
+					s := max(0, int((vis0 - vr.x) / tw)) // 1ª miniatura visível (grade a partir de vr.x)
+					for {
+						sx := vr.x + f32(s) * tw
+						if sx >= vis1 do break
+						ct := (tl_t(sx + tw * 0.5) - sg.start) * seg_speed(i) + sg.in_off // tempo da fonte no meio do slot
+						ti := clamp(int(ct / c.thumb_dt), 0, c.nthumbs - 1)
+						dw := min(tw, (vr.x + vr.width) - sx) // recorta a última no fim do clipe
+						if dw <= 0.5 do break
+						rl.DrawTexturePro(c.thumbs[ti], {0, 0, THUMB_W, THUMB_H}, {sx, sy, dw, sh}, {0, 0}, 0, rl.WHITE)
+						s += 1
+					}
+				} else if c.tex_ok && w > 84 && sh > 8 { // ainda gerando: 1 miniatura de prévia
+					rl.DrawTexturePro(c.tex, {0,0,f32(cdw(c)),f32(cdh(c))}, {vr.x + 4, sy + 4, 68, sh - 8}, {0,0}, 0, rl.WHITE)
 				}
-			} else if c.tex_ok && w > 84 { // ainda gerando: 1 miniatura de prévia
-				rl.DrawTexturePro(c.tex, {0,0,f32(cdw(c)),f32(cdh(c))}, {vr.x + 4, sy + 4, 68, sh - 8}, {0,0}, 0, rl.WHITE)
 			}
 		}
 		// VELOCIDADE ALTERADA: a marcação tem de pegar o clipe INTEIRO — uma pastilha na ponta
@@ -603,8 +605,10 @@ draw_timeline :: proc(r: rl.Rectangle) {
 
 		// --- fades nas quinas (sobre o filmstrip) + linha de volume, estilo NLE ---
 		if c.has_audio && w > 8 {
-			by0 := vr.y + 15                 // topo do filmstrip (sob o título)
-			by1 := vr.y + vr.height - (alike ? 2 : wave_h) // base p/ fades/volume (áudio usa quase todo o bloco)
+			by0 := vr.y + 15                 // topo abaixo da barra de título
+			film_h := avail - wave_h
+			// quando a trilha compacta e a miniatura some/encolhe demais, usa a faixa da onda
+			by1 := vr.y + vr.height - ((alike || film_h < 12) ? 2 : wave_h)
 			fcol := rl.Color{ 250, 220, 120, 235 }
 			// rampas de fade: diagonal da base (borda) até a alça no topo
 			if sg.fade_in > 0.001  do rl.DrawLineEx({ vr.x, by1 },     { min(vr.x + sg.fade_in*pps(),  vr.x + w), by0 }, 1.6, fcol)
