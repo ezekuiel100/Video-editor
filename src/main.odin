@@ -197,11 +197,7 @@ ratio_label :: proc(w, h: int) -> cstring {
 	return fmt.ctprintf("%d:%d", a, b)
 }
 
-// AUTODETECÇÃO de formato: o 1º vídeo COLOCADO NA TIMELINE (não o 1º importado no bin) num projeto
-// novo define a resolução do canvas, como qualquer NLE. Chamado por add_seg; áudio/texto
-// (vw=0) não contam, então vale o 1º clipe com imagem. Adota o tamanho EXATO da fonte (sem encaixar
-// em preset) — assim o canvas casa com o vídeo e NÃO sobra tarja nos cantos; vídeo de aspecto padrão
-// (16:9 etc.) já vira o próprio preset. Escolher preset na mão, abrir projeto e "Novo projeto" desligam.
+// O primeiro vídeo define o formato de um projeto novo sem configuração manual.
 maybe_adopt_aspect :: proc(c: ^Clip) {
 	if !ar_auto || c.vw <= 0 || c.vh <= 0 do return // travado, ou áudio/texto/probe sem dimensões
 	ar_auto = false
@@ -239,7 +235,7 @@ preview_ar :: proc() -> f32 {
 
 
 // --- modais (exportar / screenshot / conclusão) ---
-Modal :: enum { None, Export, Shot, Done, Confirm, Crop, ProjSettings, Silence, STT, Caps, Recovery }
+Modal :: enum { None, Export, Shot, Done, Confirm, ResolveVideo, Crop, ProjSettings, Silence, STT, Caps, Recovery }
 // ação adiada até o usuário responder o "salvar alterações?" (modal Confirm)
 Pending :: enum { None, Close, New, Open }
 pending_action: Pending

@@ -334,6 +334,8 @@ fx_marked:   [MAX_FX]bool // seleção múltipla (Ctrl/Shift+clique, marquee); m
 // g_nv/g_na entram no snapshot: sem eles, desfazer podia devolver um segmento a uma
 // trilha removida (track_row negativo = desenhado sobre a régua e inalcançável)
 Snapshot :: struct {
+	w, h: int,
+	keep_resolution, ar_auto: bool,
 	texts: [dynamic]Text_History_State, // dono; mover entre pilhas, não duplicar ponteiros
 	// Owned slices keep large motion trajectories off the Windows thread stack.
 	segs: []Seg, nsegs: int, fxsegs: []FxSeg, nfx: int, nv, na: int,
@@ -380,6 +382,7 @@ bin_add_to_timeline :: proc(i: int) {
 	start := mag_on(tr) ? magnetic_pack(tr, -1, -1, st.playhead, c.dur) : free_start(tr, -1, st.playhead, c.dur)
 	si := add_seg(i, start, 0, c.dur, tr)
 	if si < 0 do return // add_seg já avisa (timeline cheia)
+	queue_resolution(c)
 	selected = si; bin_sel = -1; insp_tab = 0
 	seek_global(st.playhead)
 	set_toast(rl.TextFormat("%s adicionado à timeline", cs(c.name)))
@@ -391,7 +394,6 @@ add_seg :: proc(src: int, start, in_off, dur: f32, track := 0) -> int {
 	segs[nsegs] = Seg{ src = src, track = track, start = max(0, start), in_off = in_off, dur = dur, vol = 1, scale = 1, opacity = 1, speed = 1 }
 	seg_marked[nsegs] = false // novo segmento nasce desmarcado
 	nsegs += 1
-	if src >= 0 && src < nclips do maybe_adopt_aspect(&clips[src]) // 1º vídeo na timeline define proj_ar
 	return nsegs - 1
 }
 
@@ -1923,18 +1925,24 @@ seg_run_last :: proc(a: int) -> int {
 snap_now :: proc() -> Snapshot {
 	s: Snapshot
 	s.segs = make([]Seg,nsegs); copy(s.segs,segs[:nsegs]); s.nsegs = nsegs
+    s.w, s.h, s.keep_resolution = proj_w, proj_h, keep_resolution
+    s.ar_auto = ar_auto
     s.fxsegs = make([]FxSeg,nfx); copy(s.fxsegs,fxsegs[:nfx]); s.nfx = nfx; s.nv = g_nv; s.na = g_na
 	s.muted = track_muted; s.locked = track_locked; s.hidden = track_hidden
 	s.texts = text_history_capture()
 	return s
 }
 snap_apply :: proc(s: Snapshot) {
+	set_proj_res(s.w, s.h)
+	keep_resolution = s.keep_resolution
+	ar_auto = s.ar_auto
 	segs = {}; copy(segs[:],s.segs); nsegs = s.nsegs
     fxsegs = {}; copy(fxsegs[:],s.fxsegs); nfx = s.nfx; g_nv = s.nv; g_na = s.na
 	track_muted = s.muted; track_locked = s.locked; track_hidden = s.hidden
 	text_history_apply(s.texts[:])
 }
 snap_eq :: proc(s: Snapshot) -> bool {
+	if s.w != proj_w || s.h != proj_h || s.keep_resolution != keep_resolution || s.ar_auto != ar_auto do return false
 	if s.nsegs != nsegs || s.nfx != nfx || s.nv != g_nv || s.na != g_na do return false
 	for i in 0 ..< nsegs do if segs[i] != s.segs[i] do return false // Seg é comparável (sem ponteiros)
 	for i in 0 ..< nfx   do if fxsegs[i] != s.fxsegs[i] do return false

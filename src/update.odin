@@ -138,6 +138,7 @@ update :: proc() {
 			else if modal == .STT do stt_close()
 			else if modal == .Caps do caps_close()
 			else if modal == .Silence do sil_close()
+			else if modal == .ResolveVideo do resolve_video(false, false)
 			else if modal == .Export do modal = .None
 		}
 		if modal == .Caps {
@@ -381,8 +382,11 @@ update :: proc() {
 		if c.autoplace && !c.seg_made && media_ready(i) {
 			tr := free_track_from(track_for_media(i, 0)) // respeita o cadeado da trilha
 			if tr < 0 { c.autoplace = false; set_toast("Trilha bloqueada"); continue }
-			if add_seg(i, timeline_dur(), 0, c.dur, tr) >= 0 do c.seg_made = true
-			else do c.autoplace = false // timeline lotada: desiste (o add_seg já avisou)
+			if add_seg(i, timeline_dur(), 0, c.dur, tr) >= 0 {
+				c.seg_made = true
+				if shot_out != nil || bench_phase != .Off do maybe_adopt_aspect(c)
+				else do queue_resolution(c)
+			} else do c.autoplace = false // timeline lotada: desiste (o add_seg já avisou)
 		}
 	}
 
@@ -682,6 +686,7 @@ update :: proc() {
 						start = free_start(tr, -1, start, c.dur) // espaço livre (sem invadir)
 					}
 					if add_seg(k, start, 0, c.dur, tr) >= 0 {
+						queue_resolution(c)
 						placed += 1; cursor = start + c.dur; last_name = cs(c.name) // enfileira o próximo
 					}
 				}
@@ -1005,6 +1010,7 @@ update :: proc() {
 	audio_speed_preview() // WAVs próprios: velocidade, sobreposições e preparação pausada
 	fades_settle()    // fades maiores que o clipe, depois que o arrasto assentou
 	history_tick()    // grava um passo de undo quando uma edição assenta
+	show_next_resolution()
 
 	// pedido de export enfileirado pelo modal (draw) — dispara AQUI, fora do BeginDrawing
 	if export_pending {

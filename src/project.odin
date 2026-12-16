@@ -31,6 +31,8 @@ clear_project :: proc() {
 	st.playhead = 0
 	st.active_tab = 0 // Novo/Abrir volta pra aba Mídia (o clique em Arquivo→Abrir não pode deixar Efeitos)
 	magnetic = false
+	keep_resolution = false
+	resolution_count = 0
 	canvas_blur = false
 	canvas_blur_amount = 0.5
 	set_proj_ar(16.0/9.0); ar_auto = true // formato volta ao padrão (1920x1080) e reativa a autodetecção
@@ -91,6 +93,7 @@ save_project_text :: proc() -> string {
 	}
 	b := strings.builder_make(context.temp_allocator)
 	fmt.sbprintf(&b, "OVP1\nar %.6f\nres %d %d\ntracks %d %d\n", proj_ar, proj_w, proj_h, g_nv, g_na)
+	if keep_resolution do fmt.sbprintf(&b, "keep_resolution 1\n")
 	fmt.sbprintf(&b, "canvas_blur %d %.6f\nmedia %d\n", canvas_blur ? 1 : 0, canvas_blur_amount, len(medias))
 	for p in medias do fmt.sbprintf(&b, "%s\n", p)
 	// SÓ o índice decide: `idx` já exclui mídia falha e removida (tombstone) — que é tudo o
@@ -315,6 +318,7 @@ load_project :: proc(path: string) -> bool {
 	lines := strings.split_lines(string(data), context.temp_allocator)
 	if len(lines) < 1 || strings.trim_space(lines[0]) != "OVP1" { set_toast("Arquivo de projeto inválido"); return false }
 	ar: f32 = 16.0/9
+	loaded_keep := false
 	loaded_blur := false
 	loaded_blur_amount := f32(0.5)
 	res_w, res_h := 0, 0 // resolução salva (0 = ausente em projetos antigos; deriva de `ar`)
@@ -341,6 +345,8 @@ load_project :: proc(path: string) -> bool {
 		switch toks[0] {
 		case "ar":
 			if len(toks) >= 2 do if v, o := strconv.parse_f64(toks[1]); o do ar = f32(v)
+		case "keep_resolution":
+			loaded_keep = len(toks) == 2 && toks[1] == "1"
 		case "canvas_blur":
 			loaded_blur, loaded_blur_amount = canvas_blur_parse(toks)
 		case "res":
@@ -461,6 +467,7 @@ load_project :: proc(path: string) -> bool {
 	if malformed { set_toast("Arquivo de projeto truncado ou inválido"); return false }
 	// aplica: limpa, reimporta (slots 0..N-1 na ordem), recria segmentos
 	clear_project()
+	keep_resolution = loaded_keep
 	canvas_blur = loaded_blur
 	canvas_blur_amount = loaded_blur_amount
 	for p in mpaths {
