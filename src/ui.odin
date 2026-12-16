@@ -1447,13 +1447,13 @@ draw_tab_icon :: proc(cx, cy: f32, kind: int, col: rl.Color) {
 		rl.DrawLineEx({ cx - 6, cy - 7 }, { cx - 6, cy - 3 }, stroke, col)
 		rl.DrawLineEx({ cx - 8, cy - 5 }, { cx - 4, cy - 5 }, stroke, col)
 	case 3: // Cor: três círculos sobrepostos, no tom do estado da aba.
-		rl.DrawRing({ cx, cy - 4 }, 4 - stroke/2, 4 + stroke/2, 0, 360, 32, col)
-		rl.DrawRing({ cx - 4, cy + 3 }, 4 - stroke/2, 4 + stroke/2, 0, 360, 32, col)
-		rl.DrawRing({ cx + 4, cy + 3 }, 4 - stroke/2, 4 + stroke/2, 0, 360, 32, col)
+		rl.DrawRing({ cx, cy - 4 }, 4.6 - stroke/2, 4.6 + stroke/2, 0, 360, 32, col)
+		rl.DrawRing({ cx - 4, cy + 3 }, 4.6 - stroke/2, 4.6 + stroke/2, 0, 360, 32, col)
+		rl.DrawRing({ cx + 4, cy + 3 }, 4.6 - stroke/2, 4.6 + stroke/2, 0, 360, 32, col)
 	case TAB_AI:
 		stars := [2]rl.Vector2{{cx - 3, cy + 2}, {cx + 6, cy - 6}}
 		for star in stars {
-			r: f32 = star.x < cx ? 8 : 4
+			r: f32 = star.x < cx ? 8.5 : 4.5
 			rl.DrawLineEx({star.x-r, star.y}, {star.x+r, star.y}, stroke, col)
 			rl.DrawLineEx({star.x, star.y-r}, {star.x, star.y+r}, stroke, col)
 			rl.DrawCircleV(star, r/3, col)
@@ -1472,7 +1472,7 @@ draw_toolbar :: proc(sw, y, h: f32) {
 	}
 	x: f32 = 6
 	for tab, i in tabs {
-		w := txt_w(tab, FS_MD) + 26
+		w := max(txt_w(tabs[0], FS_MD), txt_w(tab, FS_MD)) + 26
 		r := rl.Rectangle{ x, y, w, h }
 		active := i == st.active_tab
 		tab_bg := rl.Rectangle{ x + 4, y + 5, w - 8, h - 10 }
