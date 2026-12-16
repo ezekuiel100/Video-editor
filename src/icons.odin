@@ -70,7 +70,7 @@ icon_col :: proc(ok: bool, hot: bool, on := false) -> rl.Color {
 // desenha `kind` centrado em (cx,cy) num quadrado de `size` px
 draw_icon :: proc(kind: Icon, cx, cy, size: f32, col: rl.Color) {
 	k := size / 24
-	p := Pen{ { cx - size/2, cy - size/2 }, k, max(1.7, 2 * k), col }
+	p := Pen{ { cx - size/2, cy - size/2 }, k, max(1.8, 2.15 * k), col }
 	switch kind {
 	case .Undo: // seta curva p/ trás
 		line(p, 9, 14, 4, 9, 9, 4)

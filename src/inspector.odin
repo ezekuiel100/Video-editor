@@ -98,7 +98,7 @@ inspector_group :: proc(label: cstring, x, y, w: f32, open: ^bool, dirty: bool, 
 	reset := rl.Rectangle{ x + w - 24, y + 5, 24, 24 }
 	toggle := dirty ? rl.Rectangle{ bar.x, bar.y, bar.width - 30, bar.height } : bar
 	hot := hovered(toggle)
-	if hot do rl.DrawRectangleRounded(bar, 0.25, 4, alpha(HOVER, 110))
+	rl.DrawRectangleRounded(bar, 0.38, 6, hot ? INSP_HDR_HOT : INSP_HDR)
 	if clicked(toggle) {
 		open^ = !open^
 		inspector_clear_focus()

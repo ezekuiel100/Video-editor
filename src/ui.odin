@@ -14,8 +14,49 @@ import "core:unicode/utf8"
 import win "core:sys/windows"
 
 // ---------- helpers ----------
+// Somente a cor acompanha o mouse. A resposta ao clique continua imediata.
+Hover_Fade :: struct { rect: rl.Rectangle, amount: f32, seen: f64 }
+hover_fades: [8]Hover_Fade
+
+hover_mix :: proc(r: rl.Rectangle, hot: bool) -> f32 {
+	now := rl.GetTime()
+	slot := &hover_fades[0]
+	for &f in hover_fades {
+		if f.rect == r && now - f.seen < 0.25 {
+			f.seen = now
+			target: f32 = hot ? 1 : 0
+			f.amount += clamp(target - f.amount, -8*rl.GetFrameTime(), 10*rl.GetFrameTime())
+			return f.amount
+		}
+		if f.amount == 0 || f.seen < slot.seen do slot = &f
+	}
+	if !hot do return 0
+	slot^ = Hover_Fade{r, min(1, 10*rl.GetFrameTime()), now}
+	return slot.amount
+}
+
+// Preenche apenas os cantos externos, sem recortar o conte?do dos pain?is.
+panel_corners :: proc(r: rl.Rectangle) {
+	rad :: f32(10)
+	if min(r.width, r.height) < 2*rad do return
+	for i in 0..<4 {
+		sx: f32 = i == 0 || i == 3 ? 1 : -1
+		sy: f32 = i < 2 ? 1 : -1
+		c := rl.Vector2{r.x + r.width/2 + sx*(r.width/2-rad), r.y + r.height/2 + sy*(r.height/2-rad)}
+		prev := c + rl.Vector2{sx*rad, 0}
+		tip := c + rl.Vector2{sx*rad, sy*rad}
+		for j in 1..=8 {
+			a := f32(j)*math.PI/16
+			next := c + rl.Vector2{sx*rad*math.cos(a), sy*rad*math.sin(a)}
+			if sx == sy do rl.DrawTriangle(tip, prev, next, GUTTER)
+			else do rl.DrawTriangle(tip, next, prev, GUTTER)
+			prev = next
+		}
+	}
+}
+
 txt :: proc(s: cstring, x, y, size: f32, col: rl.Color) {
-	if sdf_ok do rl.BeginShaderMode(sdf_shader)
+	if sdf_ok do rl.BeginShaderMode(ui_sdf_shader)
 	rl.DrawTextEx(ui_font, s, {x, y}, size * g_us, 0.5, col) // × escala da UI
 	if sdf_ok do rl.EndShaderMode()
 }
@@ -942,6 +983,12 @@ draw :: proc() {
 	}
 	// feedback das divisórias (depois do draw_timeline: o cursor setado aqui vence o de lá)
 	split_hot := tl_split_drag || (hovered({ 0, tl_top - 6, tl_w, 9 }) && st.drag == .None && !player_seek_drag && !bin_marquee && !tl_marquee && !md_split_drag && modal == .None)
+	panel_corners({0, tabs_bot+1, bin_w-2, tl_top-tabs_bot-3})
+	panel_corners({preview_area.x+2, pv_top+1, preview_area.width-4, pv_bot-pv_top-3})
+	if g_insp_card.width > 0 && insp_video_inset == 0 {
+		panel_corners({g_insp_card.x+2, tabs_bot+1, g_insp_card.width-2, tl_top-tabs_bot-3})
+	}
+	panel_corners({0, tl_top+2, tl_w, tl_h-2})
 	if split_hot {
 		rl.SetMouseCursor(.RESIZE_NS)
 		rl.DrawRectangleRec({ 0, tl_top - 1, tl_w, 2 }, alpha(ACCENT, tl_split_drag ? 235 : 150))
@@ -1417,23 +1464,24 @@ draw_toolbar :: proc(sw, y, h: f32) {
 		w := txt_w(tab, FS_MD) + 26
 		r := rl.Rectangle{ x, y, w, h }
 		active := i == st.active_tab
-		if active do rl.DrawRectangleRounded({ x + 4, y + 5, w - 8, h - 10 }, 0.18, 4, ACCENT_BG)
-		else if hovered(r) do rl.DrawRectangleRec(r, HOVER)
+		tab_bg := rl.Rectangle{ x + 4, y + 5, w - 8, h - 10 }
+		if active do rl.DrawRectangleRounded(tab_bg, 0.32, 6, ACCENT_BG)
+		else if t := hover_mix(r, hovered(r)); t > 0 do rl.DrawRectangleRounded(tab_bg, 0.32, 6, rl.ColorLerp(PANEL2, CONTROL, t))
 		if clicked(r) do st.active_tab = i
 		icol := active ? ACCENT : MUTED
 		draw_tab_icon(x + w/2, y + 20, i, icol)
 		txt_c(tab, x + w/2, y + 34, FS_MD, active ? TEXT : MUTED)
-		if active do rl.DrawRectangleRec({ x + 8, y + h - 3, w - 16, 3 }, ACCENT)
+		if active do rl.DrawRectangleRounded({ x + 8, y + h - 3, w - 16, 3 }, 1, 6, ACCENT)
 		x += w
 	}
 	ew: f32 = 96
 	er := rl.Rectangle{ sw - ew - 14, y + h/2 - 15, ew, 30 }
 	exporting := intrinsics.atomic_load(&export_run)
-	rl.DrawRectangleRounded(er, 0.5, 8, exporting ? PANEL2 : (hovered(er) ? ACCENT : ACCENT_D))
+	rl.DrawRectangleRounded(er, 0.5, 8, exporting ? PANEL2 : rl.ColorLerp(ACCENT, KNOB, hover_mix(er, hovered(er))))
 	if exporting {
 		txt_c(rl.TextFormat("%d%%", i32(export_pct*100)), er.x + er.width/2, er.y + 7, FS_MD, ACCENT)
 	} else {
-		txt_c("Exportar", er.x + er.width/2, er.y + 7, FS_MD, rl.WHITE)
+		txt_c("Exportar", er.x + er.width/2, er.y + 7, FS_MD, INK)
 		if clicked(er) do open_export_modal()
 	}
 }
@@ -1446,7 +1494,9 @@ draw_subbar :: proc(y, media_w, h: f32) {
 	btn :: proc(label: cstring, ic: Icon, ic_col: rl.Color, x, y, h: f32) -> bool {
 		w := txt_w(label, FS_MD) + 44
 		r := rl.Rectangle{ x, y + 5, w, h - 10 }
-		rl.DrawRectangleRounded(r, 0.3, 6, hovered(r) ? HOVER : CONTROL)
+		t := hover_mix(r, hovered(r))
+		rl.DrawRectangleRounded(r, 0.38, 6, rl.ColorLerp(CONTROL, HOVER, t))
+		rl.DrawRectangleRoundedLinesEx(r, 0.38, 6, 1, rl.ColorLerp(LINE, GRIP, t))
 		draw_icon(ic, x + 18, y + h/2, 16, ic_col)
 		txt(label, x + 32, y + h/2 - 8, FS_MD, TEXT)
 		return clicked(r)
@@ -1459,7 +1509,7 @@ draw_subbar :: proc(y, media_w, h: f32) {
 	x += txt_w("Texto", FS_MD) + 44 + 8
 	// --- busca de mídia (filtra o bin pelo nome; campo editável com cursor/seleção) ---
 	sr := rl.Rectangle{ x, y + 5, media_w - x - 20, h - 10 }
-	rl.DrawRectangleRounded(sr, 0.35, 6, PANEL2)
+	rl.DrawRectangleRounded(sr, 0.35, 6, SUNK)
 	rl.DrawRectangleRoundedLinesEx(sr, 0.35, 6, 1, search_focus ? ACCENT : LINE)
 	// lupa
 	rl.DrawCircleLinesV({sr.x + 14, sr.y + sr.height/2 - 1}, 5, MUTED)
@@ -2462,10 +2512,10 @@ ui_vslider :: proc(id: int, r: rl.Rectangle, val: ^f32, lo, hi: f32) -> bool {
 }
 
 ui_btn :: proc(r: rl.Rectangle, label: cstring, active: bool) -> bool {
-	col := active ? ACCENT_D : PANEL2
-	if hovered(r) do col = active ? ACCENT : HOVER
+	t := hover_mix(r, hovered(r))
+	col := active ? rl.ColorLerp(ACCENT_D, ACCENT, t) : rl.ColorLerp(CONTROL, HOVER, t)
 	rl.DrawRectangleRounded(r, 0.3, 6, col)
-	txt_c(label, r.x + r.width/2, r.y + r.height/2 - 8, FS_MD, active ? rl.WHITE : TEXT)
+	txt_c(label, r.x + r.width/2, r.y + r.height/2 - 8, FS_MD, active ? (t > 0.22 ? INK : rl.WHITE) : TEXT)
 	return clicked(r)
 }
 
@@ -2479,9 +2529,12 @@ ui_segmented :: proc(r: rl.Rectangle, labels: []cstring, active: int) -> int {
 		b := rl.Rectangle{ r.x + 3 + f32(i)*w, r.y + 3, w, r.height - 6 }
 		on := i == active
 		hot := hovered(b)
-		if on do rl.DrawRectangleRounded(b, 0.3, 6, CONTROL)
+		if on {
+			rl.DrawRectangleRounded(b, 0.3, 6, ACCENT_BG)
+			rl.DrawRectangleRoundedLinesEx(b, 0.3, 6, 1, alpha(ACCENT, 90))
+		}
 		else if hot do rl.DrawRectangleRounded(b, 0.3, 6, alpha(CONTROL, 120))
-		txt_c(label, b.x + w/2, b.y + b.height/2 - 8, FS_MD, on || hot ? TEXT : MUTED)
+		txt_c(label, b.x + w/2, b.y + b.height/2 - 8, FS_MD, on ? ACCENT : (hot ? TEXT : MUTED))
 		if clicked(b) && !on do hit = i
 	}
 	return hit
@@ -2508,7 +2561,7 @@ ui_pill :: proc(r: rl.Rectangle, label: cstring, filled: bool) -> bool {
 	} else {
 		if hot do rl.DrawRectangleRounded(r, 1, 8, fa(ACCENT, 0.15))
 		rl.DrawRectangleRoundedLinesEx(r, 1, 8, 1.5, hot ? ACCENT : ACCENT_D)
-		txt_c(label, r.x + r.width/2, r.y + r.height/2 - 8, FS_MD, hot ? ACCENT : ACCENT_D)
+		txt_c(label, r.x + r.width/2, r.y + r.height/2 - 8, FS_MD, hot ? TEXT : ACCENT)
 	}
 	return clicked(r)
 }
@@ -2893,11 +2946,11 @@ draw_preview :: proc(r: rl.Rectangle) {
 	}
 
 	pr := rl.Rectangle{ cx - 19, cy - 19, 38, 38 }
-	rl.DrawCircleV({cx, cy}, 19, hovered(pr) ? ACCENT : ACCENT_D)
+	rl.DrawCircleV({cx, cy}, 19, rl.ColorLerp(ACCENT, KNOB, hover_mix(pr, hovered(pr))))
 	if clicked(pr) do toggle_play()
 	// play compensa 1px p/ a direita: o centro ótico do triângulo fica à esquerda do geométrico
-	if st.playing do draw_icon(.Pause, cx, cy, 22, rl.WHITE)
-	else do draw_icon(.Play, cx + 1, cy, 22, rl.WHITE)
+	if st.playing do draw_icon(.Pause, cx, cy, 22, INK)
+	else do draw_icon(.Play, cx + 1, cy, 22, INK)
 
 	// timecode à esquerda: posição atual (e a duração total quando há espaço)
 	tx := tb.x + 16 + txt_tab(tc_pos, tb.x + 16, cy - 8, FS_LG, TEXT)

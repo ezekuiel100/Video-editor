@@ -413,8 +413,8 @@ draw_timeline :: proc(r: rl.Rectangle) {
 		vr := rl.Rectangle{ x, track_y(sg.track) + 4, w, th(sg.track) - 8 }
 		alike := c.is_audio || sg.aonly // se comporta como áudio (mídia só-áudio OU áudio separado)
 		clip_col := alike ? AUDIOCLIP : (c.is_text ? TEXTCLIP : CLIP)
-		rl.DrawRectangleRounded(vr, 0.06, 4, clip_col)
-		rl.DrawRectangleRoundedLinesEx(vr, 0.06, 4, 1, alike ? rl.Color{ 66, 102, 88, 200 } : (c.is_text ? alpha(TEXTCLIP_EDGE, 200) : CLIP_HDR))
+		rl.DrawRectangleRounded(vr, 0.14, 6, clip_col)
+		rl.DrawRectangleRoundedLinesEx(vr, 0.14, 6, 1, alike ? rl.Color{ 66, 102, 88, 200 } : (c.is_text ? alpha(TEXTCLIP_EDGE, 200) : CLIP_HDR))
 		// clipe só-áudio: a onda ocupa o bloco todo (sem filmstrip). Vídeo: REPARTIÇÃO em que a
 		// IMAGEM cresce devagar (FILM_BASE + 25% do espaço extra, teto FILM_MAX) e TODO o resto
 		// vai pra ONDA — aumentar a trilha engorda o áudio, que é o ponto (achar o corte). Na
@@ -522,12 +522,12 @@ draw_timeline :: proc(r: rl.Rectangle) {
 		sel := i == selected
 		mk := seg_marked[i] // parte de uma seleção múltipla
 		if mk && !sel do rl.DrawRectangleRounded(vr, 0.06, 4, alpha(SELECT, 40)) // tom azul p/ marcado
-		bcol := (sel || mk) ? rl.WHITE : (active ? ACCENT : ACCENT_D)
-		rl.DrawRectangleRoundedLinesEx(vr, 0.06, 4, (sel || mk || active) ? 2 : 1, bcol)
+		bcol := sel ? ACCENT : (mk ? SELECT : (active ? KNOB : alpha(CLIP_HDR, 160)))
+		rl.DrawRectangleRoundedLinesEx(vr, 0.14, 6, (sel || mk || active) ? 2 : 1, bcol)
 		// alças de aparo nas bordas (só no segmento selecionado e largo o bastante)
 		if sel && w > 24 {
-			rl.DrawRectangleRec({vr.x + 1, vr.y + 3, 3, vr.height - 6}, ACCENT)
-			rl.DrawRectangleRec({vr.x + vr.width - 4, vr.y + 3, 3, vr.height - 6}, ACCENT)
+			rl.DrawRectangleRounded({vr.x + 1, vr.y + 3, 3, vr.height - 6}, 1, 6, ACCENT)
+			rl.DrawRectangleRounded({vr.x + vr.width - 4, vr.y + 3, 3, vr.height - 6}, 1, 6, ACCENT)
 		}
 		// detecta o mouse nas bordas p/ trocar o cursor (aparar) — só fora de arrasto e dentro da viewport
 		if in_rows && st.drag == .None && w > 16 && rl.CheckCollisionPointRec(rl.GetMousePosition(), vr) {

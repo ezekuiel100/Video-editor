@@ -80,18 +80,24 @@ tf_done: bool // atômico: worker acabou (slots não-ready a partir daqui nunca 
 tf_thr:  ^thread.Thread
 // fragment shader SDF: usa a distância (canal alpha) + derivada da tela p/ um alpha
 // anti-serrilhado independente da escala → texto sempre nítido, sem borrar no downscale
-SDF_FS : cstring : `#version 330
+ui_sdf_shader: rl.Shader
+SDF_BODY :: `
 in vec2 fragTexCoord; in vec4 fragColor;
 uniform sampler2D texture0; uniform vec4 colDiffuse;
 out vec4 finalColor;
 void main() {
     float d = texture(texture0, fragTexCoord).a - 0.5;
     float w = fwidth(d);
+#ifdef UI_TEXT
+    w = max(w, 0.001);
+    float a = smoothstep(-0.78*w, 0.78*w, d + 0.09*w);
+#else
     float a = smoothstep(-w, w, d);
+#endif
     finalColor = vec4(fragColor.rgb*colDiffuse.rgb, fragColor.a*colDiffuse.a*a);
 }`
-
-
+SDF_FS : cstring : "#version 330" + SDF_BODY
+UI_SDF_FS : cstring : "#version 330\n#define UI_TEXT" + SDF_BODY
 
 drag_clip: int = -1 // SEGMENTO sendo arrastado na timeline
 drag_trim: int = 0  // 0 = mover | -1 = aparar borda esquerda | +1 = aparar borda direita
@@ -461,6 +467,8 @@ main :: proc() {
 	if f, ok := load_sdf_font("C:/Windows/Fonts/segoeui.ttf", cp[:], SDF_SZ); ok {
 		ui_font = f
 		sdf_ok = sdf_shader.id != 0
+		ui_sdf_shader = rl.LoadShaderFromMemory(nil, UI_SDF_FS)
+		if ui_sdf_shader.id == 0 do ui_sdf_shader = sdf_shader
 	}
 	if !sdf_ok { // fallback: atlas normal
 		ui_font = rl.LoadFontEx("C:/Windows/Fonts/segoeui.ttf", 32, raw_data(cp[:]), i32(len(cp)))
