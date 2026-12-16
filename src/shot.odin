@@ -36,6 +36,7 @@ shot_frame :: proc() {
 	if rl.GetTime() - shot_t0 < SHOT_WAIT do return
 	// -shotsel: seleciona o 1º clipe (mostra o inspetor preenchido) e captura no frame seguinte
 	for a in os.args do if a == "-shotsel" && selected < 0 && nsegs > 0 { selected = 0; return }
+	for arg in os.args do if arg == "-shotcolor" && st.active_tab != 3 { st.active_tab = 3; return }
 	rlgl.DrawRenderBatchActive() // o lote ainda não foi pro framebuffer (só no EndDrawing)
 	rl.TakeScreenshot(shot_out)
 	should_close = true

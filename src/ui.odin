@@ -67,6 +67,7 @@ txt_c :: proc(s: cstring, cx, y, size: f32, col: rl.Color) {
 // com o menu de contexto aberto (ou no frame em que ele engoliu o clique), a UI de
 // trás fica inerte — hover e cliques não atravessam o menu (padrão do modal)
 hovered :: proc(r: rl.Rectangle) -> bool {
+	if color_input_blocked do return false
 	// menu Arquivo cobre as abas (Mídia/Transições/Efeitos): o draw dele é por último,
 	// mas o clique em "Abrir" passava ANTES na aba de baixo e deixava o projeto em Efeitos
 	if ctx_open || ctx_ate do return false
@@ -2074,8 +2075,12 @@ draw_fx_settings :: proc(r: rl.Rectangle) {
 // aba "Cor": graduação de cor do clipe selecionado (preview ao vivo + export). Presets de
 // visual (P&B/sépia/inverter) + ajustes (brilho/contraste/saturação/vinheta). Edita os
 // campos fx_* do segmento; 0 = neutro em todos.
+color_scroll: f32
+color_input_blocked: bool
+
 draw_color_panel :: proc(r: rl.Rectangle) {
-	txt("Cor", r.x + 14, r.y + 12, FS_LG, TEXT)
+	rl.BeginScissorMode(i32(r.x), i32(r.y), i32(r.width), i32(max(r.height, 0)))
+	defer rl.EndScissorMode()
 	valid := selected >= 0 && selected < nsegs && seg_ready(selected) && !seg_audio_like(selected) && !seg_src(selected).is_text
 	if !valid {
 		txt("Selecione um clipe de vídeo na timeline", r.x + 14, r.y + 40, FS_SM, MUTED)
@@ -2083,37 +2088,90 @@ draw_color_panel :: proc(r: rl.Rectangle) {
 		return
 	}
 	sg := &segs[selected]
-	x := r.x + 14; cw := r.width - 28; vx := r.x + r.width - 14 - 50
-	y := r.y + 44
-
-	txt("Visual", x, y, FS_MD, MUTED); y += 22
-	lk := int(sg.fx_look + 0.5)
-	presets := []struct{ name: cstring, v: int }{ {"Normal",0}, {"P&B",1}, {"Sépia",2}, {"Inverter",3} }
-	bw := (cw - 3*6) / 4
-	for p, k in presets {
-		bx := x + f32(k)*(bw+6)
-		if ui_btn({ bx, y, bw, 24 }, p.name, lk == p.v) do sg.fx_look = f32(p.v)
+	wide := r.width >= 720
+	cw := min(r.width - 32, f32(1080))
+	x := r.x + (r.width - cw)/2
+	top := r.y + 16
+	gap: f32 = 24
+	left := wide ? cw * 0.34 : cw
+	ax := wide ? x + left + gap : x
+	aw := x + cw - ax
+	// As ilustra??es usam a mesma paisagem em quatro paletas.
+	names := [4]cstring{"Normal", "P&B", "S?pia", "Inverter"}
+	palettes := [4][4]rl.Color{
+		{{109,179,207,255},{255,222,155,255},{61,119,139,255},{28,65,86,255}},
+		{{173,173,173,255},{225,225,225,255},{107,107,107,255},{59,59,59,255}},
+		{{215,181,139,255},{255,235,183,255},{150,111,80,255},{86,57,44,255}},
+		{{146,76,48,255},{0,33,100,255},{194,136,116,255},{227,190,169,255}},
 	}
-	y += 34
-	txt("Ajustes", x, y, FS_MD, MUTED); y += 22
-	txt("Brilho", x, y, FS_MD, TEXT); txt(rl.TextFormat("%d", i32(sg.fx_bright*100)), vx, y, FS_MD, ACCENT); y += 20
-	if ui_slider(30, { x, y, cw, 16 }, &sg.fx_bright, -1, 1) { if abs(sg.fx_bright) < 0.04 do sg.fx_bright = 0 }
-	y += 26
-	txt("Contraste", x, y, FS_MD, TEXT); txt(rl.TextFormat("%d%%", i32((1+sg.fx_contrast)*100)), vx, y, FS_MD, ACCENT); y += 20
-	if ui_slider(31, { x, y, cw, 16 }, &sg.fx_contrast, -1, 1) { if abs(sg.fx_contrast) < 0.04 do sg.fx_contrast = 0 }
-	y += 26
-	txt("Saturação", x, y, FS_MD, TEXT); txt(rl.TextFormat("%d%%", i32((1+sg.fx_satur)*100)), vx, y, FS_MD, ACCENT); y += 20
-	if ui_slider(32, { x, y, cw, 16 }, &sg.fx_satur, -1, 1) { if abs(sg.fx_satur) < 0.04 do sg.fx_satur = 0 }
-	y += 26
-	txt("Temperatura", x, y, FS_MD, TEXT); txt(rl.TextFormat("%d", i32(sg.fx_temp*100)), vx, y, FS_MD, ACCENT); y += 20
-	if ui_slider(34, { x, y, cw, 16 }, &sg.fx_temp, -1, 1) { if abs(sg.fx_temp) < 0.04 do sg.fx_temp = 0 }
-	y += 26
-	txt("Vinheta", x, y, FS_MD, TEXT); txt(rl.TextFormat("%d%%", i32(sg.fx_vignette*100)), vx, y, FS_MD, ACCENT); y += 20
-	if ui_slider(33, { x, y, cw, 16 }, &sg.fx_vignette, 0, 1) { if sg.fx_vignette < 0.03 do sg.fx_vignette = 0 }
-	y += 30
-	// rodapé estilo NLE: REDEFINIR (contorno) à esquerda, OK (preenchido) à direita.
-	pw: f32 = 116; ph: f32 = 30
-	if ui_pill({ x, y, pw, ph }, "REDEFINIR", false) {
+	cols := wide || left < 284 ? 2 : 4
+	rows := 4 / cols
+	bw := (left - f32(cols-1)*8)/f32(cols)
+	bh := wide ? clamp((r.height-124)/2, f32(68), f32(136)) : (r.height >= 440 && rows == 1 ? f32(84) : f32(32))
+	min_height: f32 = wide ? 260 : 352 + f32(rows-1)*40
+	overflow := max(f32(0), min_height-r.height)
+	inside := hovered(r)
+	if inside && st.drag == .None do color_scroll -= rl.GetMouseWheelMove()*36
+	color_scroll = clamp(color_scroll, 0, overflow)
+	color_input_blocked = !inside
+	defer { color_input_blocked = false }
+	if overflow > 0 {
+		h := r.height*r.height/min_height
+		rl.DrawRectangleRounded({r.x+r.width-6,r.y+color_scroll*r.height/min_height,3,h},1,4,MUTED)
+	}
+	top -= color_scroll
+	txt("Filtros", x, top, FS_LG, TEXT)
+	for name, k in names {
+		bx := x + f32(k%cols)*(bw+8)
+		by := top + 30 + f32(k/cols)*(bh+8)
+		box := rl.Rectangle{bx,by,bw,bh}
+		active := int(sg.fx_look+0.5) == k
+		hot := hovered(box)
+		rl.DrawRectangleRounded(box, 14/bh, 6, active ? ACCENT_D : (hot ? HOVER : CONTROL))
+		if bh > 40 {
+			pal := palettes[k]
+			l, t, w, h := bx+4, by+4, bw-8, bh-34
+			rl.DrawRectangleRounded({l,t,w,h}, 8/h, 6, pal[0])
+			rl.DrawCircleV({l+w*0.72,t+h*0.32}, min(w,h)*0.15, pal[1])
+			rl.DrawTriangle({l,t+h},{l+w,t+h},{l+w*0.65,t+h*0.42},pal[2])
+			rl.DrawTriangle({l,t+h},{l+w*0.83,t+h},{l+w*0.29,t+h*0.26},pal[3])
+		}
+		if active || hot do rl.DrawRectangleRoundedLinesEx(box, 14/bh, 6, 1.5, active ? ACCENT : MUTED)
+		txt_c(name,bx+bw/2,by+bh-23,FS_MD,active ? rl.WHITE : TEXT)
+		if clicked(box) do sg.fx_look = f32(k)
+	}
+
+	filter_end := top + 30 + f32(rows)*(bh+8)-8
+	ay := wide ? top : filter_end+16
+	txt("Ajustes de cor", ax, ay, FS_LG, TEXT)
+	step := wide ? (filter_end-ay-30)/5 : clamp((r.y+r.height-ay-color_scroll-96)/5, f32(32), f32(52))
+	controls := []struct { label: cstring, id: int, value: ^f32, offset: f32, percent: bool }{
+		{"Brilho",30,&sg.fx_bright,0,false},
+		{"Contraste",31,&sg.fx_contrast,1,true},
+		{"Satura??o",32,&sg.fx_satur,1,true},
+		{"Temperatura",34,&sg.fx_temp,0,false},
+		{"Vinheta",33,&sg.fx_vignette,0,true},
+	}
+	for c, k in controls {
+		cy := ay + 30 + (f32(k)+0.5)*step
+		lo: f32 = c.id == 33 ? 0 : -1
+		sx := ax + txt_w("Temperatura", FS_MD) + 18
+		vx := ax + aw - 54
+		track := rl.Rectangle{sx,cy-11,max(f32(12),vx-sx-18),22}
+		txt(c.label, ax, cy-8, FS_MD, TEXT)
+		if ui_slider(c.id, track, c.value, lo, 1, 0) {
+			if abs(c.value^) < (lo == 0 ? 0.03 : 0.04) do c.value^ = 0
+		}
+		rl.DrawRectangleRounded({vx,cy-12,54,24},0.42,5,SUNK)
+		v := i32((c.offset+c.value^)*100)
+		txt_c(rl.TextFormat(c.percent ? "%d%%" : "%d",v),vx+27,cy-8,FS_MD,c.value^ == 0 ? TEXT : ACCENT)
+	}
+	y := ay + 30 + step*5 + 10
+	rl.DrawRectangleRec({x,y,cw,1}, LINE)
+	y += 14
+	pw := min(f32(108),(cw-10)/2)
+	ph: f32 = 30
+	if ui_pill({ x+cw-2*pw-10, y, pw, ph }, "Redefinir", false) {
 		sg.fx_bright = 0; sg.fx_contrast = 0; sg.fx_satur = 0; sg.fx_look = 0; sg.fx_vignette = 0; sg.fx_temp = 0
 	}
 	if ui_pill({ x + cw - pw, y, pw, ph }, "OK", true) { st.active_tab = 0 }
