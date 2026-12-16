@@ -872,7 +872,9 @@ export_emit_kenburns :: proc(fb: ^strings.Builder, i, segW, segH: int, hd, start
 // P&B/sépia/inverter -> hue/colorchannelmixer/negate; vinheta -> vignette). Aproxima o
 // preview (não é pixel-exato, mas visualmente consistente). Nada é adicionado se neutro.
 export_color_filters :: proc(fb: ^strings.Builder, sg: Seg) {
-	if abs(sg.fx_bright) > 0.001 || abs(sg.fx_contrast) > 0.001 || abs(sg.fx_satur) > 0.001 {
+	if sg.anim.curves[5].n+sg.anim.curves[6].n+sg.anim.curves[7].n > 0 {
+        fmt.sbprintf(fb,",eq=brightness='%s':contrast='1+%s':saturation='1+%s':eval=frame",key_expr(sg,5),key_expr(sg,6),key_expr(sg,7))
+    } else if abs(sg.fx_bright) > 0.001 || abs(sg.fx_contrast) > 0.001 || abs(sg.fx_satur) > 0.001 {
 		fmt.sbprintf(fb, ",eq=brightness=%.4f:contrast=%.4f:saturation=%.4f", sg.fx_bright, 1+sg.fx_contrast, 1+sg.fx_satur)
 	}
 	if abs(sg.fx_temp) > 0.001 { // temperatura: desloca vermelho/azul (aproxima o shader)
@@ -1027,7 +1029,7 @@ export_emit_chroma :: proc(fb: ^strings.Builder, e: FxSeg) {
 // filtro; extraída p/ gerar os mapas do bulge com o tamanho exato do stream no remap.
 seg_export_dims :: proc(i, W, H: int) -> (int, int) {
 	sg := segs[i]
-	sc := sg.scale <= 0 ? f32(1) : sg.scale
+	sc := sg.scale <= 0 || sg.anim.curves[0].n>0 ? f32(1) : sg.scale
 	_, _, crw, crh := seg_crop(i)
 	crop_aspect := (crw * clip_ar(&clips[sg.src])) / crh // aspecto em pixels da região (frações × aspecto da fonte)
 	fitW := min(f32(W), f32(H)*crop_aspect); fitH := fitW/crop_aspect
@@ -1063,13 +1065,13 @@ export_seg_needs_compose :: proc(i: int) -> bool {
 	c := &clips[sg.src]
 	if c.is_text do return true
 	if cutout_valid(sg.cutout) do return true
-    if sg.motion_n > 0 do return true
+    if sg.motion_n > 0 || key_any(sg.anim) do return true
 	if abs(sg.px) > 0.001 || abs(sg.py) > 0.001 || abs(sg.rot) > 0.5 do return true
 	// escala != 100%: o caminho direto encaixa tudo no canvas inteiro (concat_fit W×H) e a
 	// escala sumia do arquivo — menor tem de sobrar borda, maior tem de cortar no overlay
 	sc := sg.scale <= 0 ? f32(1) : sg.scale
 	if abs(sc - 1) > 0.001 do return true
-	op := sg.opacity <= 0 ? 1 : sg.opacity
+	op := sg.opacity
 	if op < 0.999 do return true
 	if sg.vfin > 0.01 || sg.vfout > 0.01 do return true
 	if seg_trans(i) > 0.01 || trans_is_mask(sg.trans_mode) do return true
@@ -1342,7 +1344,7 @@ export_build_args :: proc(out: string, gpu: bool, dry := false) -> (args: [dynam
 		if !c.is_text do continue
 		if c.is_caps do continue // legendas: um PNG por fala, montado com os inputs
 		p := fmt.tprintf("%s_%d_%d_txt%d.png", AUDIO_BASE, u32(win.GetCurrentProcessId()), c.aid, i)
-		if dry || render_text_png(c, segs[i], p) { // dry: sem GL, finge que o PNG saiu
+		if dry || render_text_png(c, key_text_base(segs[i]), p) { // dry: sem GL, finge que o PNG saiu
 			text_png[i] = p
 			if !dry do append(&export_tmp_files, strings.clone(p))
 		}
@@ -1466,7 +1468,7 @@ export_build_args :: proc(out: string, gpu: bool, dry := false) -> (args: [dynam
 				tmp := c^
 				tmp.is_caps = false
 				tmp.text = q.text
-				if dry || render_text_png(&tmp, sgc, p) {
+				if dry || render_text_png(&tmp, key_text_base(sgc), p) {
 					append(&args, "-loop", "1", "-framerate", "30", "-t", fmt.tprintf("%.3f", t1 - t0))
 					append(&args, "-i", p)
 					append(&cap_ovs[i], CapOv{ inp, t0, t1, p })
@@ -1631,11 +1633,13 @@ export_build_args :: proc(out: string, gpu: bool, dry := false) -> (args: [dynam
 				for ov in cap_ovs[i] {
 					fmt.sbprintf(&fb, "[%d:v]trim=0:%.3f,setpts=PTS-STARTPTS+%.3f/TB,scale=%d:%d,format=rgba",
 						ov.inp, ov.t1 - ov.t0, ov.t0, W, H)
+                    key_filters(&fb,sg)
 					export_trans_fades(&fb, ov.t0, ov.t1, 0, 0, sg.start, sg.start+sg.dur, sg.vfin, sg.vfout)
 					fmt.sbprintf(&fb, "[v%d];", vc)
 					nb := fmt.tprintf("c%d", vc)
-					fmt.sbprintf(&fb, "[%s][v%d]overlay=0:0:enable='between(t\\,%.3f\\,%.3f)':eof_action=pass[%s];",
-						vlabel, vc, ov.t0, ov.t1, nb)
+                    ox,oy := key_text_xy(sg,"(main_w-overlay_w)/2","(main_h-overlay_h)/2")
+                    fmt.sbprintf(&fb, "[%s][v%d]overlay=x='%s':y='%s':enable='between(t\\,%.3f\\,%.3f)':eof_action=pass[%s];",
+						vlabel, vc, ox, oy, ov.t0, ov.t1, nb)
 					vlabel = nb; vc += 1
 				}
 				continue
@@ -1643,6 +1647,7 @@ export_build_args :: proc(out: string, gpu: bool, dry := false) -> (args: [dynam
 			if cc.is_text { // PNG full-canvas já posicionado: overlay em 0:0}
 				fmt.sbprintf(&fb, "[%d:v]trim=0:%.3f,setpts=PTS-STARTPTS+%.3f/TB,scale=%d:%d,format=rgba",
 					seg_inp[i], sg.dur+hd+tl, start2, W, H)
+                key_filters(&fb,sg)
 				export_trans_fades(&fb, start2, tend, fin, fout, sg.start, sg.start+sg.dur, sg.vfin, sg.vfout)
 				if flash_out[i] do fmt.sbprintf(&fb, ",fade=t=out:st=%.3f:d=%.3f:c=white", flash_t0[i], flash_d[i]/2)
 				if flash_in[i]  do fmt.sbprintf(&fb, ",fade=t=in:st=%.3f:d=%.3f:c=white", flash_t0[i]+flash_d[i]/2, flash_d[i]/2)
@@ -1670,6 +1675,7 @@ export_build_args :: proc(out: string, gpu: bool, dry := false) -> (args: [dynam
 				nb := fmt.tprintf("c%d", vc)
 				ox, oy := export_overlay_xy(0, 0, slide_in_dx[i], slide_in_dy[i], slide_in_t0[i], slide_in_d[i], slide_out_dx[i], slide_out_dy[i], slide_out_t0[i], slide_out_d[i])
 				ox, oy = motion_seg_export(sg, ox, oy)
+                ox,oy = key_text_xy(sg,ox,oy)
 				ox, oy = export_shake_xy(ox, oy, shake_t0[i], shake_d[i])
 				en := export_overlay_enable(start2, tend, edit_in_mode[i], edit_in_t0[i], edit_in_d[i], edit_out_mode[i], edit_out_t0[i], edit_out_d[i])
 				fmt.sbprintf(&fb, "[%s][v%d]overlay=x='%s':y='%s':enable='%s':eof_action=pass[%s];",
@@ -1681,13 +1687,13 @@ export_build_args :: proc(out: string, gpu: bool, dry := false) -> (args: [dynam
 			// como no preview. Sem recorte (1,1) reduz ao box 16:9 de antes.
 			crx, cry, crw, crh := seg_crop(i)
 			segW, segH := seg_export_dims(i, W, H)
-			op := sg.opacity <= 0 ? 1 : sg.opacity
+			op := sg.opacity
 			sp := sg.speed <= 0 ? 1 : sg.speed
 			// rgba só quando o overlay PRECISA de alpha (opacidade, giro, fade, dissolver,
 			// chroma key). No recorte simples o yuv420p evita 4 bytes/pixel + conversão no
 			// overlay — o caminho mais comum (cortar e exportar) saía ~1.5–2× mais lento à toa.
 			_, has_ck := export_chroma_for_seg(i)
-			need_a := op < 0.999 || abs(sg.rot) > 0.5 || fin > 0.01 || fout > 0.01 || sg.vfin > 0.01 || sg.vfout > 0.01 || trans_is_mask(sg.trans_mode) || ghost_out_d[i] > 0.01 || spin_d[i] > 0.01 || flip_d[i] > 0.01 || glitch_d[i] > 0.01 || has_ck || sg.mask.kind > 0 || cutout_inp[i]>=0
+			need_a := sg.anim.curves[3].n+sg.anim.curves[4].n>0 || op < 0.999 || abs(sg.rot) > 0.5 || fin > 0.01 || fout > 0.01 || sg.vfin > 0.01 || sg.vfout > 0.01 || trans_is_mask(sg.trans_mode) || ghost_out_d[i] > 0.01 || spin_d[i] > 0.01 || flip_d[i] > 0.01 || glitch_d[i] > 0.01 || has_ck || sg.mask.kind > 0 || cutout_inp[i]>=0
 			pix := need_a ? "rgba" : "yuv420p"
 			// vídeo consome (in_off-hd)..(in_off+dur*sp+tl) — hd=pré-roll, tl=pós-roll do
 			// dissolver; imagem usa o input em loop. setpts posiciona em start2.
@@ -1761,11 +1767,12 @@ export_build_args :: proc(out: string, gpu: bool, dry := false) -> (args: [dynam
 			export_emit_edit_px(&fb, edit_in_mode[i], edit_in_t0[i], edit_in_d[i], true, segW, segH)
 			export_emit_edit_px(&fb, edit_out_mode[i], edit_out_t0[i], edit_out_d[i], false, segW, segH)
 			export_emit_clip_mask(&fb, sg.mask)
-			if abs(sg.rot) > 0.5 {
+			if sg.anim.curves[3].n==0 && abs(sg.rot) > 0.5 {
 				rad := sg.rot * math.PI/180
 				fmt.sbprintf(&fb, ",rotate=%.5f:c=none:ow=rotw(%.5f):oh=roth(%.5f)", rad, rad, rad)
 			}
-			if op < 0.999 do fmt.sbprintf(&fb, ",colorchannelmixer=aa=%.3f", op)
+			key_filters(&fb,sg)
+            if sg.anim.curves[4].n==0 && op < 0.999 do fmt.sbprintf(&fb, ",colorchannelmixer=aa=%.3f", op)
 			export_trans_fades(&fb, start2, tend, fin, fout, sg.start, sg.start+sg.dur, sg.vfin, sg.vfout)
 			if flash_out[i] do fmt.sbprintf(&fb, ",fade=t=out:st=%.3f:d=%.3f:c=white", flash_t0[i], flash_d[i]/2)
 			if flash_in[i]  do fmt.sbprintf(&fb, ",fade=t=in:st=%.3f:d=%.3f:c=white", flash_t0[i]+flash_d[i]/2, flash_d[i]/2)
@@ -1798,6 +1805,7 @@ export_build_args :: proc(out: string, gpu: bool, dry := false) -> (args: [dynam
 			nb := fmt.tprintf("c%d", vc)
 			ox, oy := export_overlay_xy(sg.px, sg.py, slide_in_dx[i], slide_in_dy[i], slide_in_t0[i], slide_in_d[i], slide_out_dx[i], slide_out_dy[i], slide_out_t0[i], slide_out_d[i])
 			ox, oy = motion_seg_export(sg, ox, oy)
+            ox,oy = key_xy(sg,ox,oy)
 			ox, oy = export_shake_xy(ox, oy, shake_t0[i], shake_d[i])
 			en := export_overlay_enable(start2, tend, edit_in_mode[i], edit_in_t0[i], edit_in_d[i], edit_out_mode[i], edit_out_t0[i], edit_out_d[i])
 			fmt.sbprintf(&fb, "[%s][v%d]overlay=x='%s':y='%s':enable='%s':eof_action=repeat[%s];",

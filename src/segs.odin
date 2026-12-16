@@ -28,6 +28,7 @@ st: State
 SEG_MOTION_MAX :: MOTION_MAX
 
 Seg :: struct {
+    anim: Animation,
     cutout: Cutout,
     mask: ClipMask, // local clip alpha mask, inherited by copies and history
 
@@ -49,7 +50,7 @@ Seg :: struct {
 	scale:    f32,  // escala (1 = 100%); 0 no zero-value tratado como 1
 	px, py:   f32,  // posição: fração do frame a partir do centro (0,0 = centro)
 	rot:      f32,  // rotação (graus)
-	opacity:  f32,  // opacidade (1 = opaco); 0 no zero-value tratado como 1
+	opacity:  f32,  // opacidade (0 = transparente, 1 = opaco)
 	// velocidade de reprodução: dur é SEMPRE tempo de timeline; a fonte consumida é
 	// dur*speed (a partir de in_off). speed 2 = 2x (mais rápido); 0.5 = câmera lenta.
 	speed:    f32,  // 1 = normal; 0 no zero-value tratado como 1
@@ -804,11 +805,11 @@ fx_clipbrd_ok :: proc() -> bool { return fx_clipbrd.has_seg || fx_clipbrd.nfx > 
 // o clipe tem alguma mudança de inspector (≠ padrão)?
 seg_has_adjustments :: proc(sg: Seg) -> bool {
 	s := sg.scale <= 0 ? 1 : sg.scale
-	o := sg.opacity <= 0 ? 1 : sg.opacity
+	o := sg.opacity
 	sp := sg.speed <= 0 ? 1 : sg.speed
 	v := sg.vol == 0 ? 1 : sg.vol
 	cropped := sg.crop_w > 0.001 && sg.crop_h > 0.001 && (sg.crop_w < 0.999 || sg.crop_h < 0.999)
-	return fx_any(sg) ||
+	return key_any(sg.anim) || fx_any(sg) ||
 		abs(s - 1) > 0.001 || abs(sg.px) > 0.001 || abs(sg.py) > 0.001 || abs(sg.rot) > 0.5 || abs(o - 1) > 0.001 ||
 		cropped || sg.zoom_anim ||
 		abs(sp - 1) > 0.001 ||
@@ -929,7 +930,8 @@ apply_seg_fx :: proc(si: int) {
 	a := fx_clipbrd.attr
 	sg.scale = a.scale <= 0 ? 1 : a.scale
 	sg.px = a.px; sg.py = a.py; sg.rot = a.rot
-	sg.opacity = a.opacity <= 0 ? 1 : a.opacity
+	sg.anim = a.anim
+    sg.opacity = a.opacity
 	sg.speed = a.speed <= 0 ? 1 : a.speed
 	sg.crop_x = a.crop_x; sg.crop_y = a.crop_y; sg.crop_w = a.crop_w; sg.crop_h = a.crop_h
 	sg.zoom_anim = a.zoom_anim
@@ -1481,7 +1483,9 @@ split_seg_at :: proc(a: int, t: f32) -> bool {
 	segs[ri].vol = segs[a].vol; segs[ri].muted = segs[a].muted
 	segs[ri].fade_in = 0; segs[ri].fade_out = segs[a].fade_out
 	segs[ri].scale = segs[a].scale; segs[ri].px = segs[a].px; segs[ri].py = segs[a].py // transform herdado
-	segs[ri].motion = segs[a].motion; segs[ri].motion_n = segs[a].motion_n
+	segs[ri].anim = segs[a].anim
+    segs[ri].anim.offset += off
+    segs[ri].motion = segs[a].motion; segs[ri].motion_n = segs[a].motion_n
     segs[ri].motion_offset = segs[a].motion_offset + off
 	segs[ri].rot = segs[a].rot; segs[ri].opacity = segs[a].opacity; segs[ri].speed = segs[a].speed
 		segs[ri].crop_x = segs[a].crop_x; segs[ri].crop_y = segs[a].crop_y // RECORTE herdado pelas 2 metades

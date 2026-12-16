@@ -339,6 +339,7 @@ motion_arm :: proc() {
 
 motion_seg_at :: proc(s: Seg, time: f32) -> Seg {
     r := s
+    key_apply(&r,time)
     if s.motion_n == 0 do return r
     e := FxSeg{start=s.start-s.motion_offset,motion_n=s.motion_n}
     e.motion=s.motion

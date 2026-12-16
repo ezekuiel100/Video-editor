@@ -120,6 +120,12 @@ save_project_text :: proc() -> string {
             co:=obj.cutout
             fmt.sbprintf(&b,"cutout %d %d %d %d %.6f %d\n%s\n",saved_si,co.w,co.h,co.frames,co.begin,co.invert ? 1 : 0,cutout_path(co))
         }
+        for curve,p in obj.anim.curves {
+            for k in 0..<curve.n {
+                    q := curve.points[k]
+                fmt.sbprintf(&b,"key %d %d %d %.6f %.6f %.6f\n",saved_si,p,curve.mode,obj.anim.offset,q.t,q.v)
+            }
+        }
         if obj.motion_n > 0 {
             fmt.sbprintf(&b,"segmotion %d %d %.6f\n",saved_si,obj.motion_n,obj.motion_offset)
             for q in obj.motion[:obj.motion_n] do fmt.sbprintf(&b,"%.6f %.6f %.6f\n",q.t,q.x,q.y)
@@ -330,7 +336,7 @@ load_project :: proc(path: string) -> bool {
 	lth: [MAXTRACKS]f32            // alturas de trilha salvas (0 = padrão)
 	lm, ll, lv: [MAXTRACKS]bool    // mute / lock / hide (ausente = tudo false)
 	mpaths := make([dynamic]string, context.temp_allocator)
-	Seg2 :: struct { fields: [OVP_SEG_N]f32, motion: FxSeg, offset: f32, cutout: Cutout }
+	Seg2 :: struct { anim: Animation, fields: [OVP_SEG_N]f32, motion: FxSeg, offset: f32, cutout: Cutout }
 	segd := make([dynamic]Seg2, context.temp_allocator)
 	fxd  := make([dynamic]FxSeg, context.temp_allocator)
 	CueLoad :: struct { mi: int, t0, t1: f32, text: string }
@@ -411,6 +417,21 @@ load_project :: proc(path: string) -> bool {
 				body := strings.trim_space(rest[sp2 + 1:])
 				if body != "" do append(&cueload, CueLoad{ mi, t0, t1, body })
 			}
+        case "key":
+            if len(toks)!=7 { malformed=true; break }
+            mi := strconv.parse_int(toks[1]) or_else -1
+            p := strconv.parse_int(toks[2]) or_else -1
+            mode := strconv.parse_int(toks[3]) or_else -1
+            off := strconv.parse_f32(toks[4]) or_else 1e9
+            t := strconv.parse_f32(toks[5]) or_else 1e9
+            v := strconv.parse_f32(toks[6]) or_else 1e9
+            lo := [8]f32{0.001,-10,-10,-3600,0,-1,-1,-1}
+            hi := [8]f32{10,10,10,3600,1,1,1,1}
+            if mi<0 || mi>=len(segd) || p<0 || p>=8 || mode<0 || mode>2 || !(abs(off)<1e7 && abs(t)<1e7 && v>=lo[p] && v<=hi[p]) { malformed=true; break }
+            a := &segd[mi].anim
+            a.offset=off
+            a.curves[p].mode=mode
+            if !key_put(&a.curves[p],t,v) { malformed=true; break }
         case "segmotion":
             mi := len(toks)>1 ? (strconv.parse_int(toks[1]) or_else -1) : -1
             count := len(toks)>2 ? (strconv.parse_int(toks[2]) or_else -1) : -1
@@ -536,6 +557,7 @@ load_project :: proc(path: string) -> bool {
 		si := add_seg(int(f[0]), f[2], f[3], f[4], ltr)
 		if si < 0 do continue
 		seg_apply_ovp_fields(&segs[si], f)
+        segs[si].anim=s.anim
         segs[si].cutout=s.cutout
         segs[si].motion=s.motion.motion; segs[si].motion_n=s.motion.motion_n; segs[si].motion_offset=s.offset
 	}

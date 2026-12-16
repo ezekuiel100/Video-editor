@@ -858,11 +858,12 @@ draw_text_into :: proc(c: ^Clip, sg: Seg, fx, fy, fw, fh: f32, src_t: f32 = 0) {
 	fsz := max(f32(10), c.text_size * fh * scl)
 	spacing := fsz * (c.cap_preset == .CapCut ? 0.04 : 0.06)
 	max_w := fw * 0.86
+    if sg.anim.curves[0].n > 0 do max_w *= scl
 	lines, n, dim := text_wrap(fnt, body, fsz, spacing, max_w)
 	if n <= 0 do return
 	cx := fx + fw/2 + sg.px*fw
 	cy := fy + fh/2 + sg.py*fh
-	op := sg.opacity <= 0 ? f32(1) : sg.opacity
+	op := sg.opacity
 	col := c.text_color; col.a = u8(clamp(op, 0, 1) * 255)
 	sh := rl.Color{ 0, 0, 0, u8(clamp(op, 0, 1) * 150) }
 	off := max(f32(1), fsz*0.03)
@@ -874,17 +875,20 @@ draw_text_into :: proc(c: ^Clip, sg: Seg, fx, fy, fw, fh: f32, src_t: f32 = 0) {
 	scol := rl.Color{ 0, 0, 0, col.a }
 	padx, pady := text_style_pad(c, fsz)
 	if sdf_ok do rl.BeginShaderMode(sdf_shader)
-	if n == 1 && abs(sg.rot) > 0.5 {
-		t := cs(lines[0])
-		origin := rl.Vector2{ dim.x/2, dim.y/2 }
+	if abs(sg.rot) > 0.5 {
+        for k in 0..<n {
+        t := cs(lines[k])
+        lw := rl.MeasureTextEx(fnt,t,fsz,spacing).x
+        origin := rl.Vector2{ lw/2, dim.y/2-f32(k)*lh }
 		if box_on {
-			rl.DrawRectanglePro({ cx, cy, dim.x + 2*padx, dim.y + 2*pady }, { dim.x/2 + padx, dim.y/2 + pady }, sg.rot, bcol)
+			rl.DrawRectanglePro({ cx, cy, lw + 2*padx, fsz + 2*pady }, { origin.x + padx, origin.y + pady }, sg.rot, bcol)
 		}
 		draw_text_stroke(fnt, t, { cx, cy }, origin, sg.rot, fsz, spacing, stroke, scol)
 		if !box_on && stroke < 0.4 {
 			rl.DrawTextPro(fnt, t, { cx + off, cy + off }, origin, sg.rot, fsz, spacing, sh)
 		}
 		rl.DrawTextPro(fnt, t, { cx, cy }, origin, sg.rot, fsz, spacing, col)
+        }
 	} else {
 		y0 := cy - dim.y/2
 		for k in 0 ..< n {
@@ -975,7 +979,7 @@ draw_seg_composited :: proc(i: int, vt, opac_mul, fx, fy, fw, fh: f32, sel_box: 
 		if sg.vfin  > 0.01 && p < sg.vfin              do bfade = min(bfade, clamp(p / sg.vfin, 0, 1))
 		if sg.vfout > 0.01 && p > sg.dur - sg.vfout    do bfade = min(bfade, clamp((sg.dur - p) / sg.vfout, 0, 1))
 	}
-	op := (sg.opacity <= 0 ? f32(1) : sg.opacity) * clamp(opac_mul, 0, 1) * bfade
+	op := sg.opacity * clamp(opac_mul, 0, 1) * bfade
 	if c.is_text { // clipe de texto: desenha a própria fonte (sem textura)
 		if wipe_kind > 1.5 { // texto não tem máscara no shader: dissolve de opacidade
 			op *= wipe_inv > 0.5 ? (1 - clamp(wipe_edge, 0, 1)) : clamp(wipe_edge, 0, 1)

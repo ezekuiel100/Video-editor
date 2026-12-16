@@ -2142,7 +2142,7 @@ draw_color_panel :: proc(r: rl.Rectangle) {
 
 	filter_end := top + 30 + f32(rows)*(bh+8)-8
 	ay := wide ? top : filter_end+16
-	txt("Ajustes de cor", ax, ay, FS_LG, TEXT)
+	key_bar(sg,ax,ay,aw,5,8)
 	step := wide ? (filter_end-ay-30)/5 : clamp((r.y+r.height-ay-color_scroll-96)/5, f32(32), f32(52))
 	controls := []struct { label: cstring, id: int, value: ^f32, offset: f32, percent: bool }{
 		{"Brilho",30,&sg.fx_bright,0,false},
@@ -2156,14 +2156,21 @@ draw_color_panel :: proc(r: rl.Rectangle) {
 		lo: f32 = c.id == 33 ? 0 : -1
 		sx := ax + txt_w("Temperatura", FS_MD) + 18
 		vx := ax + aw - 54
-		track := rl.Rectangle{sx,cy-11,max(f32(12),vx-sx-18),22}
-		txt(c.label, ax, cy-8, FS_MD, TEXT)
-		if ui_slider(c.id, track, c.value, lo, 1, 0) {
-			if abs(c.value^) < (lo == 0 ? 0.03 : 0.04) do c.value^ = 0
+		val := c.value^
+        if k < 3 {
+            key_button(sg,k+5,ax,cy-INSP_ROW_H/2)
+            val = key_eval(&sg.anim.curves[k+5],key_time(sg,st.playhead),val)
+        }
+        track := rl.Rectangle{sx,cy-11,max(f32(12),vx-sx-18),22}
+		txt(c.label, ax+24, cy-8, FS_MD, TEXT)
+		if ui_slider(c.id, track, &val, lo, 1, 0) {
+			if abs(val) < (lo == 0 ? 0.03 : 0.04) do val = 0
+            if k < 3 { key_selected=k+5; key_write(sg,k+5,val) }
+            else do c.value^ = val
 		}
 		rl.DrawRectangleRounded({vx,cy-12,54,24},0.42,5,SUNK)
-		v := i32((c.offset+c.value^)*100)
-		txt_c(rl.TextFormat(c.percent ? "%d%%" : "%d",v),vx+27,cy-8,FS_MD,c.value^ == 0 ? TEXT : ACCENT)
+		v := i32((c.offset+val)*100)
+		txt_c(rl.TextFormat(c.percent ? "%d%%" : "%d",v),vx+27,cy-8,FS_MD,val == 0 ? TEXT : ACCENT)
 	}
 	y := ay + 30 + step*5 + 10
 	rl.DrawRectangleRec({x,y,cw,1}, LINE)
@@ -2171,7 +2178,8 @@ draw_color_panel :: proc(r: rl.Rectangle) {
 	pw := min(f32(108),(cw-10)/2)
 	ph: f32 = 30
 	if ui_pill({ x+cw-2*pw-10, y, pw, ph }, "Redefinir", false) {
-		sg.fx_bright = 0; sg.fx_contrast = 0; sg.fx_satur = 0; sg.fx_look = 0; sg.fx_vignette = 0; sg.fx_temp = 0
+		for p in 5..<8 do sg.anim.curves[p] = {}
+        sg.fx_bright = 0; sg.fx_contrast = 0; sg.fx_satur = 0; sg.fx_look = 0; sg.fx_vignette = 0; sg.fx_temp = 0
 	}
 	if ui_pill({ x + cw - pw, y, pw, ph }, "OK", true) { st.active_tab = 0 }
 }
@@ -2872,9 +2880,13 @@ draw_text_controls :: proc(c: ^Clip, sg: ^Seg, body: rl.Rectangle, top: f32) -> 
 		if clicked(hit) { c.text_color = col; if !draft do dirty = true }
 	}
 	y += 82
-	txt("Opacidade",x,y,FS_MD,TEXT)
-	txt_c(rl.TextFormat("%d%%",i32(sg.opacity*100+0.5)),x+w-21,y,FS_MD,ACCENT)
-	if ui_slider(draft ? 812 : 12,{x,y+25,w,16}, &sg.opacity,0,1) && !draft do dirty = true
+	opacity := sg.opacity
+    if !draft do opacity=key_eval(&sg.anim.curves[4],key_time(sg,st.playhead),opacity)
+    txt("Opacidade",x,y,FS_MD,TEXT)
+	txt_c(rl.TextFormat("%d%%",i32(opacity*100+0.5)),x+w-21,y,FS_MD,ACCENT)
+	if ui_slider(draft ? 812 : 12,{x,y+25,w,16}, &opacity,0,1) {
+        if draft { sg.opacity=opacity } else { key_write(sg,4,opacity); dirty=true }
+    }
 	y += 58
 	rl.DrawRectangleRec({x,y,w,1},SEP)
 	hint: cstring = draft ? "Escolha o estilo antes de adicionar." : "Prévia • Setas para mover"
@@ -2926,7 +2938,6 @@ draw_text_controls :: proc(c: ^Clip, sg: ^Seg, body: rl.Rectangle, top: f32) -> 
 // inspector da faixa de legendas: estilo + botão para editar fala a fala.
 draw_caps_inspector :: proc(c: ^Clip, sg: ^Seg, card: rl.Rectangle, x, pad, cw: f32) {
 	y := card.y + 32
-	if sg.opacity <= 0 do sg.opacity = 1
 	if c.text_size <= 0 do c.text_size = 0.05
 	vx := card.x + cw - pad - 46
 	txt(rl.TextFormat("%d fala(s) transcritas", i32(len(c.caps))), x, y, FS_MD, ACCENT); y += 22
@@ -2980,8 +2991,9 @@ draw_caps_inspector :: proc(c: ^Clip, sg: ^Seg, card: rl.Rectangle, x, pad, cw: 
 		if clicked(sr) { c.text_color = col; dirty = true }
 	}
 	y += 34
-	txt("Opacidade", x, y, FS_MD, TEXT); txt(rl.TextFormat("%d%%", i32(sg.opacity*100 + 0.5)), vx, y, FS_MD, ACCENT); y += 20
-	ui_slider(12, { x, y, cw - 2*pad, 16 }, &sg.opacity, 0, 1)
+	opacity := key_eval(&sg.anim.curves[4],key_time(sg,st.playhead),sg.opacity)
+    txt("Opacidade", x, y, FS_MD, TEXT); txt(rl.TextFormat("%d%%", i32(sg.opacity*100 + 0.5)), vx, y, FS_MD, ACCENT); y += 20
+	if ui_slider(12, { x, y, cw - 2*pad, 16 }, &opacity, 0, 1) do key_write(sg,4,opacity)
 	y += 26
 	txt("Clique no preview: setas movem; Shift = 10 px.", x, y, FS_XS, MUTED)
 }

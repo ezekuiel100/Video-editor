@@ -358,6 +358,7 @@ silence_apply_seg :: proc(si: int, thresh, min_dur, pad: f32) -> int {
 		segs[ni] = proto
 		segs[ni].start = tl
 		segs[ni].in_off = keeps[k].in_off
+        segs[ni].anim.offset += (keeps[k].in_off-proto.in_off)/spd
 		segs[ni].dur = keeps[k].dur
 		if k > 0 do segs[ni].fade_in = 0
 		if k < nk - 1 do segs[ni].fade_out = 0

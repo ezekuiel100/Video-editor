@@ -184,7 +184,23 @@ inspector_label_w :: proc() -> f32 {
 
 // Linha única: rótulo à esquerda, slider no meio, campo à direita.
 inspector_row :: proc(id: int, label: cstring, x, y, w: f32, value: ^f32, lo, hi: f32, factor: f32 = 1, dec := 2, unit: cstring = "", baseline: f32 = 0) -> bool {
-	modified := abs(value^ - baseline) > 0.0001
+	if id >= 4 && id <= 8 && selected >= 0 && value == key_field(&segs[selected],id-4) {
+        sg := &segs[selected]
+        p := id-4
+        key_button(sg,p,x+w-22,y)
+        val := key_eval(&sg.anim.curves[p],key_time(sg,st.playhead),value^)
+        if inspector_raw_row(id,label,x,y,w-26,&val,lo,hi,factor,dec,unit,baseline) {
+            key_selected = p
+            key_write(sg,p,val)
+            return true
+        }
+        return false
+    }
+    return inspector_raw_row(id,label,x,y,w,value,lo,hi,factor,dec,unit,baseline)
+}
+
+inspector_raw_row :: proc(id: int, label: cstring, x, y, w: f32, value: ^f32, lo, hi: f32, factor: f32 = 1, dec := 2, unit: cstring = "", baseline: f32 = 0) -> bool {
+    modified := abs(value^ - baseline) > 0.0001
 	txt(label, x, y + 5, FS_MD, MUTED)
 	changed := inspector_value(id, { x + w - INSP_FIELD_W, y, INSP_FIELD_W, INSP_ROW_H }, value, lo, hi, factor, dec, unit, modified)
 	lw := inspector_label_w()
@@ -224,9 +240,12 @@ inspector_controls :: proc(body: rl.Rectangle) -> f32 {
 			txt("Este clipe não contém vídeo.", x, y + 8, FS_MD, MUTED)
 			return 48
 		}
-		if inspector_group("Transformação", .Transform, x, y, w, &insp_transform_open, sg.scale != 1 || sg.px != 0 || sg.py != 0 || sg.rot != 0, true) {
+		key_bar(sg,x,y,w,0,5)
+        y += 30
+        if inspector_group("Transformação", .Transform, x, y, w, &insp_transform_open, key_any(sg.anim) || sg.scale != 1 || sg.px != 0 || sg.py != 0 || sg.rot != 0, true) {
 			inspector_clear_focus()
-			sg.scale = 1
+			for p in 0..<4 do sg.anim.curves[p] = {}
+            sg.scale = 1
 			sg.px = 0
 			sg.py = 0
 			sg.rot = 0
@@ -242,9 +261,10 @@ inspector_controls :: proc(body: rl.Rectangle) -> f32 {
 			inspector_row(7, "Rotação", x, y, w, &sg.rot, -180, 180, 1, 1, "°")
 			y += ROW_STEP + 4
 		}
-		if inspector_group("Aparência", .Eye, x, y, w, &insp_appearance_open, sg.opacity != 1 || sg.vfin != 0 || sg.vfout != 0) {
+		if inspector_group("Aparência", .Eye, x, y, w, &insp_appearance_open, sg.anim.curves[4].n > 0 || sg.opacity != 1 || sg.vfin != 0 || sg.vfout != 0) {
 			inspector_clear_focus()
-			sg.opacity = 1
+			sg.anim.curves[4] = {}
+            sg.opacity = 1
 			sg.vfin = 0
 			sg.vfout = 0
 		}
@@ -410,8 +430,23 @@ draw_seg_inspector :: proc(area: rl.Rectangle) {
 			inspector_clear_focus()
 		}
 	}
-	if c.is_text && !c.is_caps {
-		if st.active_tab != TAB_TEXT {
+	if c.is_text {
+        y := body.y+48
+        w := right-lx
+        key_bar(sg,lx,y,w,0,5)
+        y += 30
+        inspector_row(4,"Escala",lx,y,w,&sg.scale,0.1,3,100,0,"%",1)
+        inspector_row(5,"Posição X",lx,y+ROW_STEP,w,&sg.px,-1,1,100,1,"%")
+        inspector_row(6,"Posição Y",lx,y+2*ROW_STEP,w,&sg.py,-1,1,100,1,"%")
+        inspector_row(7,"Rotação",lx,y+3*ROW_STEP,w,&sg.rot,-180,180,1,1,"°")
+        inspector_row(8,"Opacidade",lx,y+4*ROW_STEP,w,&sg.opacity,0,1,100,0,"%",1)
+        if c.is_caps {
+            body.y += 78+5*ROW_STEP
+            body.height = max(1,body.height-78-5*ROW_STEP)
+        }
+    }
+    if c.is_text && !c.is_caps {
+        if st.active_tab != TAB_TEXT {
 			if ui_btn({lx, body.y + 12, body.width - 2*INSP_PAD, 30}, "Editar na aba Texto", false) do st.active_tab = TAB_TEXT
 		} else {
 			txt("Editando na aba Texto", lx, body.y + 16, FS_MD, MUTED)

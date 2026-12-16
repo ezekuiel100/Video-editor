@@ -639,7 +639,16 @@ draw_timeline :: proc(r: rl.Rectangle) {
 			}
 		}
 
-		// divisória no início do segmento (mostra o corte entre segmentos vizinhos, na trilha dele)
+		if !alike {
+            for curve in sg.anim.curves {
+                for k in 0..<curve.n {
+                    q := curve.points[k]
+                    local := q.t-sg.anim.offset
+                    if local >= 0 && local <= sg.dur do key_diamond(tl_x(sg.start+local),vr.y+vr.height-9,WARN)
+                }
+            }
+        }
+        // divisória no início do segmento (mostra o corte entre segmentos vizinhos, na trilha dele)
 		if i > 0 do rl.DrawLineEx({x, track_y(sg.track)}, {x, track_y(sg.track) + th(sg.track)}, 1, SUNK)
 		i += 1
 	}

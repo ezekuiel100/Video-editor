@@ -362,8 +362,10 @@ update :: proc() {
 				if dx != 0 || dy != 0 {
 					pixels: f32 = shift ? 10 : 1
 					sg := &segs[selected]
-					sg.px = clamp(sg.px + dx*pixels/f32(max(1, proj_w)), -1.5, 1.5)
-					sg.py = clamp(sg.py + dy*pixels/f32(max(1, proj_h)), -1.5, 1.5)
+					base := sg^
+                    key_apply(&base,st.playhead)
+                    if dx != 0 do key_write(sg,1,clamp(base.px + dx*pixels/f32(max(1, proj_w)), -1.5, 1.5))
+					if dy != 0 do key_write(sg,2,clamp(base.py + dy*pixels/f32(max(1, proj_h)), -1.5, 1.5))
 					preview_nudging = true
 				}
 			}
@@ -477,7 +479,8 @@ update :: proc() {
 			// mesmo frame. in_off não significa nada nessas mídias (seg_src_span ignora).
 			if src.is_img || src.is_text do sg.in_off = 0
 			else                         do sg.in_off += (new_start - sg.start) * spd
-			sg.motion_offset += new_start-sg.start
+			sg.anim.offset += new_start-sg.start
+            sg.motion_offset += new_start-sg.start
 			sg.start = new_start
 			sg.dur = old_end - new_start
 		} else { // aparar a borda direita (mantém o início fixo)
@@ -528,7 +531,8 @@ update :: proc() {
 		px := clamp((ccx - (g_frame.x + g_frame.width/2)) / g_frame.width, -1.5, 1.5)
 		py := clamp((ccy - (g_frame.y + g_frame.height/2)) / g_frame.height, -1.5, 1.5)
 		// tamanho EXIBIDO do clipe (frações) p/ alinhar as BORDAS ao canvas, além do centro
-		s := sg.scale <= 0 ? f32(1) : sg.scale
+		s := key_eval(&sg.anim.curves[0],key_time(sg,st.playhead),sg.scale)
+        if s <= 0 do s=1
 		_, _, crw, crh := seg_crop_at(drag_clip, st.playhead)
 		cr := dec_content_rect(seg_src(drag_clip)) // quadro da fonte = conteúdo (mesmo do draw)
 		cwpx := crw*cr.width; chpx := crh*cr.height
@@ -546,7 +550,9 @@ update :: proc() {
 		else if abs(py - (-0.5+hhf))  < T { py = -0.5+hhf;   g_ph_y = g_frame.y }
 		else if abs(py - ( 0.5-hhf))  < T { py =  0.5-hhf;   g_ph_y = g_frame.y + g_frame.height }
 		pos := motion_seg_at(sg^,st.playhead)
-        sg.px = px-(pos.px-sg.px); sg.py = py-(pos.py-sg.py)
+        base := sg^
+        key_apply(&base,st.playhead)
+        key_write(sg,1,px-(pos.px-base.px)); key_write(sg,2,py-(pos.py-base.py))
 	} else if st.drag == .FxCenter && drag_clip >= 0 && drag_clip < nsegs && g_frame.width > 0 {
 		sg := &segs[drag_clip] // arrastar o centro da distorção: mouse -> bulge_x/bulge_y (local)
 		s := sg.scale <= 0 ? f32(1) : sg.scale

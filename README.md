@@ -30,6 +30,16 @@ Validacao adicional com FFmpeg e GPU reais:
 odin test src -out:cutout_feature_tests.exe -define:ODIN_TEST_THREADS=1 -define:INVARIANTS=true -define:CUTOUT_INTEGRATION_TEST=true -define:PREVIEW_GPU_TEST=true -define:ODIN_TEST_NAMES=cutout_source_timing_history_split,cutout_export_uses_alpha_and_source_offsets,cutout_ffmpeg_real_alpha,cutout_preview_gpu_alpha
 ```
 
+## Keyframes
+
+Selecione um vídeo ou uma imagem e abra o inspetor de Vídeo. Clique no losango ao lado de Escala, Posição X, Posição Y, Rotação ou Opacidade. Avance o cursor e altere o valor para criar outro ponto. Por exemplo, marque Escala em 100% no início e ajuste para 130% dois segundos depois. Textos e legendas têm esses controles no inspetor. A aba Cor oferece losangos para brilho, contraste e saturação em vídeos e imagens.
+
+- O losango preenchido indica um ponto no tempo atual. Clique nele para remover o ponto. Clique com o botão direito para limpar a animação dessa propriedade mantendo o valor atual.
+- Na barra acima dos controles, clique no nome para alternar entre as propriedades animadas. As setas navegam entre os pontos da propriedade exibida.
+- Clique no modo para alternar entre Linear, Suave (acelera e desacelera) e Manter (muda ao chegar ao próximo ponto). O modo vale para toda a propriedade.
+- Cada propriedade aceita até 32 pontos por clipe. O primeiro e o último valor se mantêm fora do intervalo animado. O tempo é medido em segundos de timeline a partir do início original do clipe. Dividir ou aparar preserva os pontos, inclusive os que ficam fora da parte visível.
+- O projeto .ovp salva os pontos. Use uma versão com suporte a keyframes para editar e salvar novamente.
+
 ## Recursos
 
 - **Máscaras por clipe** — selecione um vídeo ou imagem na timeline e abra **Vídeo → Máscara** no inspector. Escolha **Retângulo** ou **Elipse**, ajuste centro, largura, altura e suavidade, ou ative **Inverter** para esconder o interior. Para um círculo, ajuste as dimensões para que a largura e a altura na imagem tenham o mesmo tamanho em pixels. A região escondida revela as trilhas inferiores (ou preto, se não houver fundo). A máscara acompanha o recorte, a posição e a rotação do clipe; funciona na prévia, exportação, salvar/abrir, copiar ajustes, dividir e desfazer/refazer. Esta versão usa formas estáticas, sem desenho livre ou tracking próprio da máscara.
