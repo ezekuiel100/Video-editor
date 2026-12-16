@@ -50,7 +50,7 @@ export_emit_clip_mask :: proc(b: ^strings.Builder, mask: ClipMask) {
 
 inspector_mask :: proc(sg: ^Seg, x, y0, w: f32) -> f32 {
     y := y0
-    if inspector_group("Máscara", x, y, w, &insp_mask_open, sg.mask.kind != 0) {
+    if inspector_group("Máscara", .Mask, x, y, w, &insp_mask_open, sg.mask.kind != 0) {
         sg.mask = {}
         inspector_clear_focus()
     }
@@ -68,9 +68,9 @@ inspector_mask :: proc(sg: ^Seg, x, y0, w: f32) -> f32 {
     y += ROW_STEP
     inspector_row(61, "Centro Y", x,y,w,&m.y,-0.5,0.5,100,1,"%")
     y += ROW_STEP
-    inspector_row(62, "Largura", x,y,w,&m.w,0.02,2,100,1,"%")
+    inspector_row(62, "Largura", x,y,w,&m.w,0.02,2,100,1,"%", 0.6)
     y += ROW_STEP
-    inspector_row(63, "Altura", x,y,w,&m.h,0.02,2,100,1,"%")
+    inspector_row(63, "Altura", x,y,w,&m.h,0.02,2,100,1,"%", 0.6)
     y += ROW_STEP
     inspector_row(64, "Suavidade", x,y,w,&m.feather,0,1,100,0,"%")
     y += ROW_STEP

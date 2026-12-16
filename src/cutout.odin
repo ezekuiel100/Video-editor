@@ -101,7 +101,7 @@ cutout_update :: proc() -> bool {
         if ok && cutout_np<len(cutout_points) {
             label := rl.IsKeyDown(.LEFT_SHIFT) || rl.IsKeyDown(.RIGHT_SHIFT) ? f32(0) : f32(1)
             cutout_points[cutout_np]={x,y,label}; cutout_np+=1
-            set_toast(cs(fmt.tprintf("%d ponto(s). Clique Analisar trecho no inspector.",cutout_np)))
+            set_toast(cs(fmt.tprintf("%d ponto(s). Clique em Analisar trecho na aba IA.",cutout_np)))
         }
         return true
     }
@@ -259,38 +259,46 @@ cutout_analysis_overlay :: proc(frame: rl.Rectangle) {
     }
 }
 
-cutout_inspector :: proc(s: ^Seg,x,y0,w: f32) -> f32 {
-    y:=y0
-    if !cutout_eligible(selected) do return y
-    txt("Recorte por IA",x,y,FS_XS,MUTED); y+=22
+draw_cutout_panel :: proc(r: rl.Rectangle) {
+    x, y := r.x + 14, r.y + 14
+    w := min(f32(400), r.width - 28)
+    txt("Recorte por IA", x, y, FS_LG, TEXT)
+    y += 30
     if cutout_thr!=nil {
         txt(cs(fmt.tprintf("Analisando: %d%%",intrinsics.atomic_load(&cutout_progress))),x,y,FS_XS,MUTED); y+=22
-        if ui_btn({x,y,w,28},"Cancelar analise",false) do cutout_cancel()
-        return y+38
+        if ui_btn({x,y,w,28},"Cancelar análise",false) do cutout_cancel()
+        return
     }
-    txt("Qualidade da proxima analise",x,y,FS_XS,MUTED); y+=20
+    if !cutout_eligible(selected) {
+        txt("Selecione um vídeo na timeline.", x,y,FS_MD,MUTED)
+        txt("A faixa precisa estar desbloqueada.", x,y+22,FS_SM,MUTED)
+        return
+    }
+    s := &segs[selected]
+    txt(elide(seg_src(selected).name, FS_MD, w), x,y,FS_MD,MUTED)
+    y += 26
+    txt("Qualidade da próxima análise",x,y,FS_SM,MUTED); y+=20
     half:=(w-6)/2
-    if ui_btn({x,y,half,26},"Rapida",!cutout_detailed) do cutout_detailed=false
+    if ui_btn({x,y,half,26},"Rápida",!cutout_detailed) do cutout_detailed=false
     if ui_btn({x+half+6,y,half,26},"Detalhada",cutout_detailed) do cutout_detailed=true
     y+=32
-    if cutout_detailed { txt("Mais precisa; analise mais lenta",x,y,FS_XS,MUTED); y+=20 }
+    if cutout_detailed { txt("Maior precisão, análise mais lenta",x,y,FS_XS,MUTED); y+=20 }
     if cutout_pick==selected {
         txt(cs(fmt.tprintf("%d pontos | Shift: excluir",cutout_np)),x,y,FS_XS,MUTED); y+=22
         if ui_btn({x,y,w,28},"Analisar trecho",false) do cutout_start()
         y+=34
         if ui_btn({x,y,w,26},"Cancelar escolha",false) do cutout_pick=-1
-        return y+36
+        return
     }
     if ui_btn({x,y,w,28},cutout_valid(s.cutout) ? "Refazer recorte IA" : "Recortar pessoa / objeto",false) do cutout_arm(selected)
     y+=36
     if cutout_valid(s.cutout) {
-        if !os.exists(cutout_path(s.cutout)) { txt("Cache ausente: refaca o recorte",x,y,FS_XS,MUTED); y+=22 }
+        if !os.exists(cutout_path(s.cutout)) { txt("Cache ausente. Refaça o recorte.",x,y,FS_XS,MUTED); y+=22 }
         if ui_btn({x,y,w,26},s.cutout.invert ? "Inverter: ligado" : "Inverter recorte",s.cutout.invert) { s.cutout.invert=!s.cutout.invert; dirty=true }
         y+=32
         if ui_btn({x,y,w,26},"Remover recorte IA",false) { s.cutout={}; dirty=true }
         y+=34
     }
-    return y+8
 }
 
 CutoutTexture :: struct { path: [768]u8, frame: int, tex: rl.Texture2D, pixels: []u8 }

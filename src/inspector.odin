@@ -19,7 +19,7 @@ insp_last_tab: int = -1
 insp_num_id: int = -1
 insp_num_field: TField
 insp_transform_open: bool = true
-insp_crop_open: bool = true
+INSP_MASK :: 3
 insp_mask_open: bool = true
 insp_appearance_open: bool = true
 insp_volume_open: bool = true
@@ -92,7 +92,7 @@ inspector_reset_icon :: proc(cx, cy: f32, col: rl.Color) {
 // do grupo anterior — barras cheias em todo grupo pesavam mais que os próprios controles.
 // Recolher não altera o clipe. `dirty` = algum valor do grupo saiu do padrão; só então o
 // ↺ aparece (e responde ao clique). Retorna true no clique do ↺.
-inspector_group :: proc(label: cstring, x, y, w: f32, open: ^bool, dirty: bool, first := false) -> bool {
+inspector_group :: proc(label: cstring, icon: Icon, x, y, w: f32, open: ^bool, dirty: bool, first := false) -> bool {
 	if !first do rl.DrawLineEx({ x, y }, { x + w, y }, 1, SEP)
 	bar := rl.Rectangle{ x - 6, y + 3, w + 12, INSP_HDR_H - 6 }
 	reset := rl.Rectangle{ x + w - 24, y + 5, 24, 24 }
@@ -104,7 +104,13 @@ inspector_group :: proc(label: cstring, x, y, w: f32, open: ^bool, dirty: bool, 
 		inspector_clear_focus()
 	}
 	inspector_chevron(x + 5, y + INSP_HDR_H/2, open^, hot ? TEXT : MUTED)
-	txt(label, x + 18, y + 9, FS_MD, TEXT)
+	if dirty do rl.DrawRectangleRounded({bar.x, y + 9, 3, 16}, 1, 6, ACCENT)
+	if txt_w(label, FS_MD) + 70 <= w {
+		draw_icon(icon, x + 29, y + INSP_HDR_H/2, 17, dirty || hot ? ACCENT : KNOB)
+		txt(label, x + 45, y + 9, FS_MD, TEXT)
+	} else {
+		txt(label, x + 18, y + 9, FS_MD, TEXT)
+	}
 	if !dirty do return false
 	rhot := hovered(reset)
 	if rhot {
@@ -130,7 +136,7 @@ inspector_fmt :: proc(v: f32, dec: int) -> string {
 // Campo numérico. A digitação só altera o valor ao confirmar (Enter ou clique fora);
 // Esc cancela. Não escreve valores intermediários no histórico. Em repouso mostra o
 // número alinhado à direita (dígitos tabulares: não dança ao arrastar) com a unidade apagada.
-inspector_value :: proc(id: int, box: rl.Rectangle, value: ^f32, lo, hi, factor: f32, dec: int, unit: cstring) -> bool {
+inspector_value :: proc(id: int, box: rl.Rectangle, value: ^f32, lo, hi, factor: f32, dec: int, unit: cstring, modified: bool) -> bool {
 	changed := false
 	on := insp_num_id == id
 	hot := hovered(box)
@@ -140,7 +146,7 @@ inspector_value :: proc(id: int, box: rl.Rectangle, value: ^f32, lo, hi, factor:
 		insp_num_field.sel = 0
 		on = true
 	}
-	rl.DrawRectangleRounded(box, 0.25, 4, SUNK)
+	rl.DrawRectangleRounded(box, 0.38, 6, modified && !on ? ACCENT_BG : SUNK)
 	if on && modal == .None && !ctx_open && !file_menu_open {
 		focus := true
 		tf_field(&insp_num_field, box, &focus, true)
@@ -161,11 +167,11 @@ inspector_value :: proc(id: int, box: rl.Rectangle, value: ^f32, lo, hi, factor:
 		uw := unit == "" ? 0 : txt_w(unit, FS_SM) + 2
 		nw := txt_tab(num, 0, 0, FS_MD, TEXT, false)
 		nx := box.x + box.width - 8 - uw - nw
-		txt_tab(num, nx, box.y + 5, FS_MD, TEXT)
+		txt_tab(num, nx, box.y + 5, FS_MD, modified ? ACCENT : TEXT)
 		if unit != "" do txt(unit, nx + nw + 2, box.y + 6, FS_SM, MUTED)
 	}
-	border := on ? ACCENT : (hot ? GRIP : LINE)
-	rl.DrawRectangleRoundedLinesEx(box, 0.25, 4, 1, border)
+	border := on ? ACCENT : (hot ? GRIP : (modified ? alpha(ACCENT, 115) : LINE))
+	rl.DrawRectangleRoundedLinesEx(box, 0.38, 6, 1, border)
 	return changed
 }
 
@@ -177,11 +183,12 @@ inspector_label_w :: proc() -> f32 {
 }
 
 // Linha única: rótulo à esquerda, slider no meio, campo à direita.
-inspector_row :: proc(id: int, label: cstring, x, y, w: f32, value: ^f32, lo, hi: f32, factor: f32 = 1, dec := 2, unit: cstring = "") -> bool {
+inspector_row :: proc(id: int, label: cstring, x, y, w: f32, value: ^f32, lo, hi: f32, factor: f32 = 1, dec := 2, unit: cstring = "", baseline: f32 = 0) -> bool {
+	modified := abs(value^ - baseline) > 0.0001
 	txt(label, x, y + 5, FS_MD, MUTED)
-	changed := inspector_value(id, { x + w - INSP_FIELD_W, y, INSP_FIELD_W, INSP_ROW_H }, value, lo, hi, factor, dec, unit)
+	changed := inspector_value(id, { x + w - INSP_FIELD_W, y, INSP_FIELD_W, INSP_ROW_H }, value, lo, hi, factor, dec, unit, modified)
 	lw := inspector_label_w()
-	if ui_slider(id, { x + lw, y + 5, max(f32(24), w - lw - INSP_FIELD_W - 14), 16 }, value, lo, hi) do changed = true
+	if ui_slider(id, { x + lw, y + 5, max(f32(24), w - lw - INSP_FIELD_W - 14), 16 }, value, lo, hi, baseline) do changed = true
 	return changed
 }
 
@@ -200,6 +207,9 @@ inspector_controls :: proc(body: rl.Rectangle) -> f32 {
 	w := body.width - 2*INSP_PAD
 	top := body.y - insp_scroll
 	y := top + 6
+	if insp_tab == INSP_MASK {
+		return inspector_mask(sg, x, y, w) - top
+	}
     motion_height: f32
     if motion_object_ok(selected) {
         if ui_btn({x,y,w,26}, motion_thr != nil ? "Cancelar tracking" : (motion_pick >= 0 ? "Cancelar escolha do alvo" : "Motion tracking: escolher alvo"), false) do motion_arm()
@@ -225,7 +235,7 @@ inspector_controls :: proc(body: rl.Rectangle) -> f32 {
 			txt("Este clipe não contém vídeo.", x, y + 8, FS_MD, MUTED)
 			return 48
 		}
-		if inspector_group("Transformação", x, y, w, &insp_transform_open, sg.scale != 1 || sg.px != 0 || sg.py != 0 || sg.rot != 0, true) {
+		if inspector_group("Transformação", .Transform, x, y, w, &insp_transform_open, sg.scale != 1 || sg.px != 0 || sg.py != 0 || sg.rot != 0, true) {
 			inspector_clear_focus()
 			sg.scale = 1
 			sg.px = 0
@@ -234,7 +244,7 @@ inspector_controls :: proc(body: rl.Rectangle) -> f32 {
 		}
 		y += INSP_HDR_H + 4
 		if insp_transform_open {
-			inspector_row(4, "Escala", x, y, w, &sg.scale, 0.1, 3, 100, 0, "%")
+			inspector_row(4, "Escala", x, y, w, &sg.scale, 0.1, 3, 100, 0, "%", 1)
 			y += ROW_STEP
 			inspector_row(5, "Posição X", x, y, w, &sg.px, -1, 1, 100, 1, "%")
 			y += ROW_STEP
@@ -243,31 +253,7 @@ inspector_controls :: proc(body: rl.Rectangle) -> f32 {
 			inspector_row(7, "Rotação", x, y, w, &sg.rot, -180, 180, 1, 1, "°")
 			y += ROW_STEP + 4
 		}
-        y = cutout_inspector(sg, x, y, w)
-        y = inspector_mask(sg, x, y, w)
-		if inspector_group("Recorte", x, y, w, &insp_crop_open, seg_cropped(selected)) {
-			inspector_clear_focus()
-			sg.crop_x = 0
-			sg.crop_y = 0
-			sg.crop_w = 0
-			sg.crop_h = 0
-		}
-		y += INSP_HDR_H + 4
-		if insp_crop_open {
-			inspector_info("Área", seg_cropped(selected) ? "Personalizada" : "Quadro completo", x, y, w)
-			y += ROW_STEP
-			if ui_btn({ x, y, w, 30 }, seg_cropped(selected) ? "Editar recorte na prévia" : "Recortar na prévia", false) {
-				set_crop_mode(true)
-				if !seg_cropped(selected) {
-					sg.crop_x = 0
-					sg.crop_y = 0
-					sg.crop_w = 1
-					sg.crop_h = 1
-				}
-			}
-			y += 30 + INSP_ROW_GAP + 4
-		}
-		if inspector_group("Aparência", x, y, w, &insp_appearance_open, sg.opacity != 1 || sg.vfin != 0 || sg.vfout != 0) {
+		if inspector_group("Aparência", .Eye, x, y, w, &insp_appearance_open, sg.opacity != 1 || sg.vfin != 0 || sg.vfout != 0) {
 			inspector_clear_focus()
 			sg.opacity = 1
 			sg.vfin = 0
@@ -275,7 +261,7 @@ inspector_controls :: proc(body: rl.Rectangle) -> f32 {
 		}
 		y += INSP_HDR_H + 4
 		if insp_appearance_open {
-			inspector_row(8, "Opacidade", x, y, w, &sg.opacity, 0, 1, 100, 0, "%")
+			inspector_row(8, "Opacidade", x, y, w, &sg.opacity, 0, 1, 100, 0, "%", 1)
 			y += ROW_STEP
 			fmax := max(f32(0.2), sg.dur * 0.9)
 			if sg.vfin > 0.01 {
@@ -287,18 +273,6 @@ inspector_controls :: proc(body: rl.Rectangle) -> f32 {
 				y += ROW_STEP
 			}
 		}
-		y += 12
-		txt("Tela (projeto)", x, y, FS_MD, TEXT)
-		y += 26
-		if ui_btn({x, y, w, 30}, canvas_blur ? "Desfoque de fundo: ligado" : "Desfoque de fundo: desligado", canvas_blur) {
-			canvas_blur = !canvas_blur
-			dirty = true
-		}
-		y += 38
-		if canvas_blur {
-			if inspector_row(16, "Força", x, y, w, &canvas_blur_amount, 0, 1, 100, 0, "%") do dirty = true
-			y += ROW_STEP
-		}
 	} else if insp_tab == 2 {
 		if c.is_img {
 			txt("Imagem não possui velocidade.", x, y + 8, FS_MD, MUTED)
@@ -306,14 +280,14 @@ inspector_controls :: proc(body: rl.Rectangle) -> f32 {
 		}
 		speed := sg.speed <= 0 ? f32(1) : sg.speed
 		changed := false
-		if inspector_group("Velocidade", x, y, w, &insp_speed_open, abs(speed - 1) > 0.001, true) {
+		if inspector_group("Velocidade", .Speed, x, y, w, &insp_speed_open, abs(speed - 1) > 0.001, true) {
 			inspector_clear_focus()
 			speed = 1
 			changed = true
 		}
 		y += INSP_HDR_H + 4
 		if insp_speed_open {
-			if inspector_row(9, "Reprodução", x, y, w, &speed, 0.25, 4, 1, 2, "x") do changed = true
+			if inspector_row(9, "Reprodução", x, y, w, &speed, 0.25, 4, 1, 2, "x", 1) do changed = true
 			y += ROW_STEP
 			presets := [4]f32{ 0.5, 1, 1.5, 2 }
 			labels := [4]cstring{ "0.5x", "1x", "1.5x", "2x" }
@@ -336,19 +310,19 @@ inspector_controls :: proc(body: rl.Rectangle) -> f32 {
 			txt("Este clipe não contém áudio.", x, y + 8, FS_MD, MUTED)
 			return 48
 		}
-		if inspector_group("Volume", x, y, w, &insp_volume_open, sg.vol != 1 || sg.muted, true) {
+		if inspector_group("Volume", .Volume, x, y, w, &insp_volume_open, sg.vol != 1 || sg.muted, true) {
 			inspector_clear_focus()
 			sg.vol = 1
 			sg.muted = false
 		}
 		y += INSP_HDR_H + 4
 		if insp_volume_open {
-			inspector_row(1, "Volume", x, y, w, &sg.vol, 0, VOL_MAX, 100, 0, "%")
+			inspector_row(1, "Volume", x, y, w, &sg.vol, 0, VOL_MAX, 100, 0, "%", 1)
 			y += ROW_STEP
 			if ui_btn({ x, y, w, 30 }, sg.muted ? "Mudo — clique para reativar" : "Silenciar clipe", sg.muted) do sg.muted = !sg.muted
 			y += 30 + INSP_ROW_GAP + 4
 		}
-		if inspector_group("Fades", x, y, w, &insp_afade_open, sg.fade_in != 0 || sg.fade_out != 0) {
+		if inspector_group("Fades", .Fades, x, y, w, &insp_afade_open, sg.fade_in != 0 || sg.fade_out != 0) {
 			inspector_clear_focus()
 			sg.fade_in = 0
 			sg.fade_out = 0
@@ -383,6 +357,9 @@ draw_seg_inspector :: proc(area: rl.Rectangle) {
 	// vídeo) precisa de contorno próprio.
 	if insp_video_inset > 0 do rl.DrawRectangleLinesEx(area, 1, LINE)
 	valid := selected >= 0 && selected < nsegs && seg_ready(selected)
+	if insp_tab == INSP_MASK && (!valid || (insp_last_seg >= 0 && insp_last_seg != selected) || seg_audio_like(selected) || seg_src(selected).is_text) {
+		insp_tab = 0
+	}
 	if !valid || src_preview >= 0 || crop_mode {
 		inspector_clear_focus()
 		insp_last_seg = -1

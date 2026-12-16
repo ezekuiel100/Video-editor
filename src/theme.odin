@@ -75,8 +75,8 @@ PV_BACK  :: rl.Color{ 16, 19, 26, 255 }    // fundo do visor FORA do quadro de s
 PV_EDGE  :: rl.Color{ 255, 255, 255, 22 }  // contorno do quadro de saída: só um fio, não uma moldura
 
 // inspetor
-INSP_HDR     :: rl.Color{ 41, 47, 60, 255 } // um degrau acima do PANEL: cabeçalho destacado sem borda
-INSP_HDR_HOT :: rl.Color{ 52, 62, 80, 255 }
+INSP_HDR     :: rl.Color{ 47, 55, 71, 255 } // um degrau acima do PANEL: cabeçalho destacado sem borda
+INSP_HDR_HOT :: rl.Color{ 58, 70, 89, 255 }
 
 // mesma cor com outra opacidade (0..255). `fa` (preview.odin) MULTIPLICA a opacidade;
 // esta SUBSTITUI — é a que os tokens usam p/ variantes translúcidas.

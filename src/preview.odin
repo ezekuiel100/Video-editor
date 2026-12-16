@@ -1728,6 +1728,15 @@ draw_crop_modal :: proc(sw, sh: f32) {
 			sg.crop_x=0; sg.crop_y=0; sg.crop_w=1; sg.crop_h=1
 		}
 	}
+	if crop_tab == 0 && ui_btn({ cx + 148, cy + chh - 46, 180, 32 }, "Editar na prévia", false) {
+		crop_modal_ok()
+		if !seg_cropped(selected) {
+			sg.crop_x = 0; sg.crop_y = 0; sg.crop_w = 1; sg.crop_h = 1
+		}
+		src_preview = -1
+		set_crop_mode(true)
+		return
+	}
 	if ui_btn({ cx + cw - 224, cy + chh - 46, 100, 32 }, "Cancelar", false) { crop_modal_cancel(); return }
 	if ui_btn({ cx + cw - 114, cy + chh - 46, 92, 32 }, "OK", true) { crop_modal_ok(); return }
 }

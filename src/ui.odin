@@ -1306,7 +1306,7 @@ draw_file_menu :: proc() {
 	if !file_menu_open do return
 	g_file_menu_draw = true
 	defer { g_file_menu_draw = false }
-	items := []cstring{ "Novo projeto", "Abrir projeto  (Ctrl+O)", "Salvar  (Ctrl+S)", "Salvar como  (Ctrl+Shift+S)" }
+	items := []cstring{ "Novo projeto", "Abrir projeto  (Ctrl+O)", "Salvar  (Ctrl+S)", "Salvar como  (Ctrl+Shift+S)", "Configurações do Projeto" }
 	iw: f32 = 268; ih: f32 = 32
 	mr := rl.Rectangle{ g_file_menu_x, 34, iw, f32(len(items))*ih + 6 }
 	rl.DrawRectangleRounded(mr, 0.06, 6, POPUP)
@@ -1322,6 +1322,7 @@ draw_file_menu :: proc() {
 			case 1: request_open() // idem antes de abrir outro projeto
 			case 2: request_save()
 			case 3: request_save_as()
+			case 4: open_projset_modal()
 			}
 		}
 	}
@@ -1419,6 +1420,8 @@ draw_topbar :: proc(sw, h: f32) {
 
 // ---------- abas ----------
 // Ícones vetoriais em uma área de 20 × 20, com traço e cor comuns às abas.
+TAB_AI :: 5
+
 draw_tab_icon :: proc(cx, cy: f32, kind: int, col: rl.Color) {
 	stroke :: f32(1.5)
 	switch kind {
@@ -1447,6 +1450,14 @@ draw_tab_icon :: proc(cx, cy: f32, kind: int, col: rl.Color) {
 		rl.DrawRing({ cx, cy - 4 }, 4 - stroke/2, 4 + stroke/2, 0, 360, 32, col)
 		rl.DrawRing({ cx - 4, cy + 3 }, 4 - stroke/2, 4 + stroke/2, 0, 360, 32, col)
 		rl.DrawRing({ cx + 4, cy + 3 }, 4 - stroke/2, 4 + stroke/2, 0, 360, 32, col)
+	case TAB_AI:
+		stars := [2]rl.Vector2{{cx - 3, cy + 2}, {cx + 6, cy - 6}}
+		for star in stars {
+			r: f32 = star.x < cx ? 8 : 4
+			rl.DrawLineEx({star.x-r, star.y}, {star.x+r, star.y}, stroke, col)
+			rl.DrawLineEx({star.x, star.y-r}, {star.x, star.y+r}, stroke, col)
+			rl.DrawCircleV(star, r/3, col)
+		}
 	case 4: // Tela dividida: grade com quatro quadrantes.
 		rl.DrawRectangleRoundedLinesEx({ cx - 9, cy - 8, 18, 16 }, 0.2, 4, stroke, col)
 		rl.DrawLineEx({ cx, cy - 8 }, { cx, cy + 8 }, stroke, col)
@@ -1457,7 +1468,7 @@ draw_toolbar :: proc(sw, y, h: f32) {
 	rl.DrawRectangleRec({0, y, sw, h}, PANEL2)
 	rl.DrawRectangle(0, i32(y + h) - 1, i32(sw), 1, LINE)
 	tabs := []cstring{
-		"Mídia", "Transições", "Efeitos", "Cor", "Tela Dividida",
+		"Mídia", "Transições", "Efeitos", "Cor", "Tela Dividida", "IA",
 	}
 	x: f32 = 6
 	for tab, i in tabs {
@@ -1467,7 +1478,10 @@ draw_toolbar :: proc(sw, y, h: f32) {
 		tab_bg := rl.Rectangle{ x + 4, y + 5, w - 8, h - 10 }
 		if active do rl.DrawRectangleRounded(tab_bg, 0.32, 6, ACCENT_BG)
 		else if t := hover_mix(r, hovered(r)); t > 0 do rl.DrawRectangleRounded(tab_bg, 0.32, 6, rl.ColorLerp(PANEL2, CONTROL, t))
-		if clicked(r) do st.active_tab = i
+		if clicked(r) {
+			if i != TAB_AI do cutout_pick = -1
+			st.active_tab = i
+		}
 		icol := active ? ACCENT : MUTED
 		draw_tab_icon(x + w/2, y + 20, i, icol)
 		txt_c(tab, x + w/2, y + 34, FS_MD, active ? TEXT : MUTED)
@@ -2195,6 +2209,7 @@ bin_clear_marks :: proc() { for k in 0 ..< MAX_CLIPS do bin_marked[k] = false }
 draw_media_panel :: proc(r: rl.Rectangle) {
 	bin_import_hot = false
 	rl.DrawRectangleRec(r, PANEL)
+	if st.active_tab == TAB_AI { draw_cutout_panel(r); return }
 	if st.active_tab == 1 { draw_transitions_panel(r); return } // aba "Transições"
 	if st.active_tab == 2 { draw_effects_panel(r); return }     // aba "Efeitos"
 	if st.active_tab == 3 { draw_color_panel(r); return }       // aba "Cor"
@@ -2417,7 +2432,7 @@ dur_short :: proc(sec: f32) -> cstring {
 // ---------- preview + transporte ----------
 // slider horizontal simples p/ o inspector. `id` distingue qual está sendo arrastado
 // (imediato-mode não tem foco). Retorna true no frame em que o valor muda.
-ui_slider :: proc(id: int, r: rl.Rectangle, val: ^f32, lo, hi: f32) -> bool {
+ui_slider :: proc(id: int, r: rl.Rectangle, val: ^f32, lo, hi: f32, baseline: f32 = -1e30) -> bool {
 	cy := r.y + r.height/2
 	// trilho com contraste visível sobre o PANEL; knob com anel escuro p/ destacar do preenchimento
 	rl.DrawRectangleRounded({r.x, cy - 2, r.width, 4}, 1, 4, LINE)
@@ -2425,6 +2440,11 @@ ui_slider :: proc(id: int, r: rl.Rectangle, val: ^f32, lo, hi: f32) -> bool {
 	kx := r.x + frac * r.width
 	if kx > r.x + 1 do rl.DrawRectangleRounded({r.x, cy - 2, kx - r.x, 4}, 1, 4, ACCENT)
 	hot := ui_slider_active == id || hovered(r)
+	if baseline >= lo && baseline <= hi && hi > lo {
+		ref_x := r.x + (baseline - lo) / (hi - lo) * r.width
+		if abs(ref_x - kx) > 8 do rl.DrawRectangleRounded({ref_x - 1, cy - 4, 2, 8}, 1, 4, KNOB)
+		if hot do rl.DrawCircleV({kx, cy}, 10, alpha(ACCENT, 55))
+	}
 	rl.DrawCircleV({kx, cy}, hot ? 8 : 7, hot ? ACCENT : SUNK)
 	rl.DrawCircleV({kx, cy}, hot ? 6 : 5.5, hot ? rl.WHITE : KNOB)
 	if rl.IsMouseButtonPressed(.LEFT) && hovered(r) && (modal == .None || g_modal_draw) do ui_slider_active = id

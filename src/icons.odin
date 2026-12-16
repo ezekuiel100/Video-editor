@@ -16,6 +16,7 @@ Icon :: enum {
 	Play, Pause, SkipBack, SkipForward, StepBack, StepForward,
 	Film, Music, Folder,
 	Lock, Unlock, Eye, EyeOff, Import, Text,
+	Transform, Mask, Speed, Fades,
 }
 
 // caneta: origem do quadro 24×24 na tela, escala e espessura do traço
@@ -209,6 +210,23 @@ draw_icon :: proc(kind: Icon, cx, cy, size: f32, col: rl.Color) {
 		line(p, 12, 3, 12, 15)
 		line(p, 7, 10, 12, 15, 17, 10)
 		line(p, 4, 15, 4, 20, 20, 20, 20, 15)
+	case .Transform:
+		line(p, 3,12, 21,12)
+		line(p, 12,3, 12,21)
+		line(p, 6,9, 3,12, 6,15)
+		line(p, 18,9, 21,12, 18,15)
+		line(p, 9,6, 12,3, 15,6)
+		line(p, 9,18, 12,21, 15,18)
+	case .Mask:
+		circle(p, 9,12, 6)
+		circle(p, 15,12, 6)
+	case .Speed:
+		arc(p, 12,14, 9, 150,390)
+		line(p, 12,14, 17,9)
+		circle(p, 12,14, 1)
+	case .Fades:
+		line(p, 2,19, 9,5, 15,5, 22,19)
+		line(p, 3,19, 21,19)
 	case .Text: // "T"
 		line(p, 5, 6, 5, 4, 19, 4, 19, 6)
 		line(p, 12, 4, 12, 20)

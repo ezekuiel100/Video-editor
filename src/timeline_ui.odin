@@ -160,6 +160,13 @@ draw_timeline :: proc(r: rl.Rectangle) {
 
 	cz_ok := selected >= 0 && selected < nsegs && seg_ready(selected) && !seg_audio_like(selected) && !seg_src(selected).is_text
 	if tool(&ix, ty, .Crop, "Cortar e Ampliar", cz_ok) do open_crop_modal()
+	if tool(&ix, ty, .Mask, "Máscara", cz_ok, cz_ok && insp_tab == INSP_MASK) {
+		src_preview = -1
+		set_crop_mode(false)
+		insp_tab = insp_tab == INSP_MASK ? 0 : INSP_MASK
+		insp_mask_open = true
+		inspector_clear_focus()
+	}
 	has_voice := selected >= 0 && selected < nsegs && seg_ready(selected) &&
 		(seg_src(selected).src_audio || seg_src(selected).has_audio) && !seg_src(selected).is_text
 	if tool(&ix, ty, .Silence, "Detectar silêncio", has_voice) do open_silence_modal()
