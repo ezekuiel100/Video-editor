@@ -210,25 +210,14 @@ inspector_controls :: proc(body: rl.Rectangle) -> f32 {
 	if insp_tab == INSP_MASK {
 		return inspector_mask(sg, x, y, w) - top
 	}
-    motion_height: f32
-    if motion_object_ok(selected) {
-        if ui_btn({x,y,w,26}, motion_thr != nil ? "Cancelar tracking" : (motion_pick >= 0 ? "Cancelar escolha do alvo" : "Motion tracking: escolher alvo"), false) do motion_arm()
-        y += 32; motion_height += 32
-        if sg.motion_n > 0 {
-            last := sg.start-sg.motion_offset+sg.motion[sg.motion_n-1].t
-            txt(rl.TextFormat(last < sg.start+sg.dur-0.15 ? "Parcial: ate %.2f s" : "Rastreado ate %.2f s",last),x,y,FS_XS,MUTED)
-            y += 20; motion_height += 20
-            if ui_btn({x,y,w,24},"Remover tracking",false) do motion_seg_remove(selected)
-            y += 30; motion_height += 30
-        }
-        if motion_thr != nil { txt("Analisando movimento...",x,y,FS_XS,MUTED); y+=20; motion_height+=20 }
-    }
+	if c.is_text && !c.is_caps do return draw_text_controls(c, sg, body, top)
+	motion_height := draw_motion_controls(x, y, w)
+	y += motion_height
 	if c.is_text {
 		// Reutiliza os controles de texto/legendas, agora recortados e roláveis.
 		card := rl.Rectangle{ body.x, top + motion_height - 20, body.width - 8, 440 }
-		if c.is_caps do draw_caps_inspector(c, sg, card, x, 14, card.width)
-		else do draw_text_inspector(c, sg, card, x, 14, card.width)
-		return motion_height + (c.is_caps ? 410 : 380)
+		draw_caps_inspector(c, sg, card, x, 14, card.width)
+		return motion_height + 410
 	}
 	if insp_tab == 0 {
 		if c.is_audio || sg.aonly {
@@ -420,6 +409,18 @@ draw_seg_inspector :: proc(area: rl.Rectangle) {
 			inspector_clear_focus()
 		}
 	}
+	if c.is_text && !c.is_caps {
+		if st.active_tab != TAB_TEXT {
+			if ui_btn({lx, body.y + 12, body.width - 2*INSP_PAD, 30}, "Editar na aba Texto", false) do st.active_tab = TAB_TEXT
+		} else {
+			txt("Editando na aba Texto", lx, body.y + 16, FS_MD, MUTED)
+		}
+		return
+	}
+	draw_scrollable_controls(body)
+}
+
+draw_scrollable_controls :: proc(body: rl.Rectangle) {
 	max_scroll := max(f32(0), insp_total - body.height)
 	if hovered(body) && ui_slider_active < 0 && !rl.IsMouseButtonDown(.LEFT) {
 		wheel := rl.GetMouseWheelMove()
@@ -441,4 +442,23 @@ draw_seg_inspector :: proc(area: rl.Rectangle) {
 		rl.DrawRectangleRounded({ body.x + body.width - 7, body.y + 2, 3, body.height - 4 }, 1, 4, PANEL2)
 		rl.DrawRectangleRounded({ body.x + body.width - 7, sy, 3, h }, 1, 4, GRIP)
 	}
+}
+
+draw_motion_controls :: proc(x, start, w: f32) -> f32 {
+    motion_height: f32
+    y := start
+    sg := &segs[selected]
+    if motion_object_ok(selected) {
+        if ui_btn({x,y,w,26}, motion_thr != nil ? "Cancelar tracking" : (motion_pick >= 0 ? "Cancelar escolha do alvo" : "Rastrear movimento"), false) do motion_arm()
+        y += 32; motion_height += 32
+        if sg.motion_n > 0 {
+            last := sg.start-sg.motion_offset+sg.motion[sg.motion_n-1].t
+            txt(rl.TextFormat(last < sg.start+sg.dur-0.15 ? "Parcial: ate %.2f s" : "Rastreado ate %.2f s",last),x,y,FS_XS,MUTED)
+            y += 20; motion_height += 20
+            if ui_btn({x,y,w,24},"Remover tracking",false) do motion_seg_remove(selected)
+            y += 30; motion_height += 30
+        }
+        if motion_thr != nil { txt("Analisando movimento...",x,y,FS_XS,MUTED); y+=20; motion_height+=20 }
+    }
+    return motion_height
 }

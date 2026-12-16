@@ -940,7 +940,8 @@ add_text :: proc() {
 	if si < 0 { set_toast("Timeline cheia"); return }
 	selected = si; bin_sel = -1; insp_tab = 0
 	seek_global(st.playhead)
-	set_toast("Texto adicionado — edite no painel à direita")
+	st.active_tab = TAB_TEXT
+	set_toast("Texto adicionado")
 }
 
 // Dissolve orgânico: se o clipe está encostado no anterior, dissolve custom no corte

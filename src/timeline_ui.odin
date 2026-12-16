@@ -1005,7 +1005,8 @@ draw_timeline :: proc(r: rl.Rectangle) {
 				now := rl.GetTime()
 				dbl := edge == 0 && tl_click_i == hit && now - tl_click_t < 0.35
 				if edge != 0 || !seg_marked[hit] { seg_clear_marks(); seg_marked[hit] = true }
-				selected = hit // foco (para inspector/remover/dividir)
+				selected = hit
+				if selected_title() do st.active_tab = TAB_TEXT
 				if dbl {
 					// duplo-clique no corpo: cursor vai ao início se ainda não está sobre o clipe
 					seek_to_seg_if_outside(hit)

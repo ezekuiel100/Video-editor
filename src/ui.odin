@@ -958,8 +958,15 @@ draw :: proc() {
 	// na coluna o player sobe até a barra de título: as abas e o Exportar ficam só na esquerda
 	// (+64px de altura p/ o vídeo, que é o que limita um projeto vertical)
 	draw_toolbar(pv_tall ? media_w : sw, topbar_h, toolbar_h)
-	draw_subbar(topbar_h + toolbar_h, bin_w, subbar_h)
-	draw_media_panel(rl.Rectangle{ 0, content_top, bin_w, tl_top - content_top })
+	if st.active_tab == TAB_TEXT {
+		search_focus = false
+		draw_text_panel({0, topbar_h + toolbar_h, bin_w, tl_top - topbar_h - toolbar_h})
+	} else {
+		txt_edit = false
+		tf_text.drag = false
+		draw_subbar(topbar_h + toolbar_h, bin_w, subbar_h)
+		draw_media_panel(rl.Rectangle{ 0, content_top, bin_w, tl_top - content_top })
+	}
 	pv_top := pv_tall ? topbar_h : topbar_h + toolbar_h
 	pv_bot := pv_tall ? sh : tl_top
 	preview_area := inspector_layout({ media_w, pv_top, sw - media_w, pv_bot - pv_top }, insp_dock)
@@ -1422,6 +1429,7 @@ draw_topbar :: proc(sw, h: f32) {
 // ---------- abas ----------
 // Ícones vetoriais em uma área de 20 × 20, com traço e cor comuns às abas.
 TAB_AI :: 5
+TAB_TEXT :: 6
 
 draw_tab_icon :: proc(cx, cy: f32, kind: int, col: rl.Color) {
 	stroke :: f32(1.5)
@@ -1459,6 +1467,8 @@ draw_tab_icon :: proc(cx, cy: f32, kind: int, col: rl.Color) {
 			rl.DrawLineEx({star.x, star.y-r}, {star.x, star.y+r}, stroke, col)
 			rl.DrawCircleV(star, r/3, col)
 		}
+	case TAB_TEXT:
+		draw_icon(.Text, cx, cy, 22, col)
 	case 4: // Tela dividida: grade com quatro quadrantes.
 		rl.DrawRectangleRoundedLinesEx({ cx - 9, cy - 8, 18, 16 }, 0.2, 4, stroke, col)
 		rl.DrawLineEx({ cx, cy - 8 }, { cx, cy + 8 }, stroke, col)
@@ -1469,11 +1479,15 @@ draw_toolbar :: proc(sw, y, h: f32) {
 	rl.DrawRectangleRec({0, y, sw, h}, PANEL2)
 	rl.DrawRectangle(0, i32(y + h) - 1, i32(sw), 1, LINE)
 	tabs := []cstring{
-		"Mídia", "Transições", "Efeitos", "Cor", "Tela Dividida", "IA",
+		"Mídia", "Transições", "Efeitos", "Cor", "Tela Dividida", "IA", "Texto",
 	}
 	x: f32 = 6
+	ew: f32 = 96
+	label_w: f32
+	for tab in tabs do label_w += max(txt_w(tabs[0], FS_MD), txt_w(tab, FS_MD))
+	padding := clamp((sw - ew - 24 - label_w) / f32(len(tabs)), 8, 26)
 	for tab, i in tabs {
-		w := max(txt_w(tabs[0], FS_MD), txt_w(tab, FS_MD)) + 26
+		w := max(txt_w(tabs[0], FS_MD), txt_w(tab, FS_MD)) + padding
 		r := rl.Rectangle{ x, y, w, h }
 		active := i == st.active_tab
 		tab_bg := rl.Rectangle{ x + 4, y + 5, w - 8, h - 10 }
@@ -1489,7 +1503,6 @@ draw_toolbar :: proc(sw, y, h: f32) {
 		if active do rl.DrawRectangleRounded({ x + 8, y + h - 3, w - 16, 3 }, 1, 6, ACCENT)
 		x += w
 	}
-	ew: f32 = 96
 	er := rl.Rectangle{ sw - ew - 14, y + h/2 - 15, ew, 30 }
 	exporting := intrinsics.atomic_load(&export_run)
 	rl.DrawRectangleRounded(er, 0.5, 8, exporting ? PANEL2 : rl.ColorLerp(ACCENT, KNOB, hover_mix(er, hovered(er))))
@@ -1505,23 +1518,7 @@ draw_toolbar :: proc(sw, y, h: f32) {
 draw_subbar :: proc(y, media_w, h: f32) {
 	rl.DrawRectangleRec({0, y, media_w, h}, PANEL)
 	rl.DrawRectangle(0, i32(y + h) - 1, i32(media_w), 1, LINE)
-	// botão com ícone à esquerda; `ic_col` destaca a ação principal (Importar) sem gritar
-	btn :: proc(label: cstring, ic: Icon, ic_col: rl.Color, x, y, h: f32) -> bool {
-		w := txt_w(label, FS_MD) + 44
-		r := rl.Rectangle{ x, y + 5, w, h - 10 }
-		t := hover_mix(r, hovered(r))
-		rl.DrawRectangleRounded(r, 0.38, 6, rl.ColorLerp(CONTROL, HOVER, t))
-		rl.DrawRectangleRoundedLinesEx(r, 0.38, 6, 1, rl.ColorLerp(LINE, GRIP, t))
-		draw_icon(ic, x + 18, y + h/2, 16, ic_col)
-		txt(label, x + 32, y + h/2 - 8, FS_MD, TEXT)
-		return clicked(r)
-	}
 	x: f32 = 10
-	if btn("Importar", .Import, ACCENT, x, y, h) do want_import = true
-	x += txt_w("Importar", FS_MD) + 44 + 8
-	// botão "Texto": adiciona um título/legenda na timeline
-	if btn("Texto", .Text, MUTED, x, y, h) do add_text()
-	x += txt_w("Texto", FS_MD) + 44 + 8
 	// --- busca de mídia (filtra o bin pelo nome; campo editável com cursor/seleção) ---
 	sr := rl.Rectangle{ x, y + 5, media_w - x - 20, h - 10 }
 	rl.DrawRectangleRounded(sr, 0.35, 6, SUNK)
@@ -2765,62 +2762,133 @@ tf_field :: proc(t: ^TField, r: rl.Rectangle, focused: ^bool, allow_unfocus: boo
 	return changed
 }
 
-// painel do inspector para um clipe de TEXTO: campo editável, tamanho, cor, opacidade.
-draw_text_inspector :: proc(c: ^Clip, sg: ^Seg, card: rl.Rectangle, x, pad, cw: f32) {
-	y := card.y + 32
-	if sg.opacity <= 0 do sg.opacity = 1
-	if c.text_size <= 0 do c.text_size = 0.10
-	vx := card.x + cw - pad - 46
-	// --- campo de texto: clique posiciona o cursor, arrastar seleciona, duplo-clique
-	//     seleciona tudo; digitar/Backspace/Delete substituem a seleção; Ctrl+A/C/V/X ---
-	txt("Conteúdo", x, y, FS_MD, TEXT); y += 20
-	fr := rl.Rectangle{ x, y, cw - 2*pad, 30 }
-	rl.DrawRectangleRounded(fr, 0.2, 4, PANEL2)
-	if !txt_edit do tf_set(&tf_text, c.text) // fora de edição: espelha o conteúdo atual do clipe
-	if tf_field(&tf_text, fr, &txt_edit, true) do set_text_clip(c, string(tf_text.buf[:tf_text.len]))
-	rl.DrawRectangleRoundedLinesEx(fr, 0.2, 4, 1, txt_edit ? ACCENT : LINE)
-	if txt_edit && rl.IsKeyPressed(.ENTER) do txt_edit = false
-	y += 42
-	// --- fonte (seletor ◀ nome ▶) ---
-	if len(text_fonts) > 1 {
-		txt("Fonte", x, y, FS_MD, TEXT); y += 20
-		fbx := rl.Rectangle{ x, y, cw - 2*pad, 28 }
-		rl.DrawRectangleRounded(fbx, 0.2, 4, PANEL2)
-		rl.DrawRectangleRoundedLinesEx(fbx, 0.2, 4, 1, LINE)
-		// só CLAMPA o índice salvo quando a carga em thread terminou — antes disso a fonte
-		// do projeto pode só não ter chegado ainda (clampar cedo resetaria a escolha).
-		if text_fonts_settled() && (c.text_font < 0 || c.text_font >= len(text_fonts)) do c.text_font = 0
-		di := c.text_font; if di < 0 || di >= len(text_fonts) do di = 0 // exibição segura durante a carga
-		la := rl.Rectangle{ fbx.x, fbx.y, 28, 28 }; ra := rl.Rectangle{ fbx.x + fbx.width - 28, fbx.y, 28, 28 }
-		txt_c("<", la.x + 14, la.y + 6, FS_LG, hovered(la) ? TEXT : MUTED)
-		txt_c(">", ra.x + 14, ra.y + 6, FS_LG, hovered(ra) ? TEXT : MUTED)
-		txt_c(text_fonts[di].name, fbx.x + fbx.width/2, fbx.y + 6, FS_MD, TEXT)
-		n := len(text_fonts)
-		if clicked(la) { c.text_font = (di - 1 + n) % n; dirty = true }
-		if clicked(ra) || clicked({ fbx.x + 28, fbx.y, fbx.width - 56, 28 }) { c.text_font = (di + 1) % n; dirty = true }
-		y += 36
+selected_title :: proc() -> bool {
+	if selected < 0 || selected >= nsegs || !seg_ready(selected) do return false
+	c := seg_src(selected)
+	return c.is_text && !c.is_caps
+}
+
+draw_text_panel :: proc(r: rl.Rectangle) {
+	bin_import_hot = false
+	rl.DrawRectangleRec(r, PANEL)
+	heading: cstring = r.width < 320 ? "Texto" : "Editor de texto"
+	txt(heading, r.x + 20, r.y + 17, FS_LG, TEXT)
+	if ui_pill({r.x + r.width - 166, r.y + 10, 152, 32}, "+ Novo texto", true) {
+		inspector_clear_focus()
+		exit_src_preview()
+		add_text()
 	}
-	// --- tamanho ---
-	txt("Tamanho", x, y, FS_MD, TEXT); txt(rl.TextFormat("%d%%", i32(c.text_size*100 + 0.5)), vx, y, FS_MD, ACCENT); y += 20
-	if ui_slider(11, { x, y, cw - 2*pad, 16 }, &c.text_size, 0.03, 0.4) do dirty = true
+	rl.DrawLineEx({r.x, r.y + 51}, {r.x+r.width, r.y + 51}, 1, LINE)
+	if !selected_title() || src_preview >= 0 || crop_mode {
+		txt_edit = false
+		tf_text.drag = false
+		txt_c("Selecione um texto na timeline", r.x+r.width/2, r.y+r.height/2, FS_MD, MUTED)
+		txt_c("ou adicione um novo texto.", r.x+r.width/2, r.y+r.height/2+22, FS_SM, MUTED)
+		return
+	}
+	if insp_last_seg != selected {
+		inspector_clear_focus()
+		insp_scroll, insp_total = 0, 0
+	}
+	insp_tab = 0
+	draw_scrollable_controls({r.x, r.y+60, r.width, max(f32(1), r.height-66)})
+}
+
+font_page: int
+font_page_seg: int = -1
+
+draw_text_controls :: proc(c: ^Clip, sg: ^Seg, body: rl.Rectangle, top: f32) -> f32 {
+	wide := body.width >= 680
+	x := body.x + 18
+	w := wide ? clamp(body.width * 0.37, 300, 440) : body.width - 42
+	y := top + 10
+	card := rl.Rectangle{x, y, w, 402}
+	rl.DrawRectangleRounded(card, 0.06, 6, PANEL2)
+	x += 16
+	w -= 32
+	y += 16
+	txt("Conteúdo", x, y, FS_LG, TEXT)
 	y += 30
-	// --- cor (swatches) ---
-	txt("Cor", x, y, FS_MD, TEXT); y += 20
-	n := len(TEXT_COLORS)
-	sw := (cw - 2*pad - f32(n-1)*6) / f32(n)
-	for col, ci in TEXT_COLORS {
-		sr := rl.Rectangle{ x + f32(ci)*(sw+6), y, sw, 24 }
-		rl.DrawRectangleRounded(sr, 0.25, 4, col)
-		same := c.text_color.r == col.r && c.text_color.g == col.g && c.text_color.b == col.b
-		rl.DrawRectangleRoundedLinesEx(sr, 0.25, 4, same ? 2 : 1, same ? ACCENT : LINE)
-		if clicked(sr) { c.text_color = col; dirty = true }
+	fr := rl.Rectangle{x, y, w, 38}
+	rl.DrawRectangleRounded(fr, 0.3, 6, SUNK)
+	if !txt_edit do tf_set(&tf_text, c.text)
+	if tf_field(&tf_text, {x+4,y+4,w-8,30}, &txt_edit, true) do set_text_clip(c, string(tf_text.buf[:tf_text.len]))
+	rl.DrawRectangleRoundedLinesEx(fr, 0.3, 6, 1, txt_edit ? ACCENT : LINE)
+	if txt_edit && rl.IsKeyPressed(.ENTER) do txt_edit = false
+	y += 60
+	txt("Tamanho", x, y, FS_MD, TEXT)
+	txt_c(rl.TextFormat("%d%%", i32(c.text_size*100+0.5)), x+w-21,y,FS_MD,ACCENT)
+	if ui_slider(11,{x,y+25,w,16}, &c.text_size,0.03,0.4) do dirty = true
+	y += 54
+	sizes := [3]f32{0.05,0.10,0.16}
+	labels := [3]cstring{"Legenda","Subtítulo","Título"}
+	current := -1
+	for v,i in sizes do if abs(v-c.text_size)<0.001 do current = i
+	if i := ui_segmented({x,y,w,32},labels[:],current); i >= 0 {
+		c.text_size = sizes[i]
+		dirty = true
 	}
-	y += 34
-	// --- opacidade ---
-	txt("Opacidade", x, y, FS_MD, TEXT); txt(rl.TextFormat("%d%%", i32(sg.opacity*100 + 0.5)), vx, y, FS_MD, ACCENT); y += 20
-	ui_slider(12, { x, y, cw - 2*pad, 16 }, &sg.opacity, 0, 1)
-	y += 26
-	txt("Clique no preview: setas movem; Shift = 10 px.", x, y, FS_XS, MUTED)
+	y += 56
+	txt("Cor do texto",x,y,FS_MD,TEXT)
+	step := min(f32(42),w/f32(len(TEXT_COLORS)))
+	for col,i in TEXT_COLORS {
+		cx,cy := x+step*(f32(i)+0.5), y+43
+		hit := rl.Rectangle{cx-step/2,cy-16,step,32}
+		same := c.text_color.r == col.r && c.text_color.g == col.g && c.text_color.b == col.b
+		rad := min(f32(12),step*0.35)
+		rl.DrawCircleV({cx,cy},rad+3,same ? ACCENT : (hovered(hit) ? MUTED : CONTROL))
+		rl.DrawCircleV({cx,cy},rad+2,PANEL2)
+		rl.DrawCircleV({cx,cy},rad,col)
+		if clicked(hit) { c.text_color = col; dirty = true }
+	}
+	y += 82
+	txt("Opacidade",x,y,FS_MD,TEXT)
+	txt_c(rl.TextFormat("%d%%",i32(sg.opacity*100+0.5)),x+w-21,y,FS_MD,ACCENT)
+	if ui_slider(12,{x,y+25,w,16}, &sg.opacity,0,1) do dirty = true
+	y += 58
+	rl.DrawRectangleRec({x,y,w,1},SEP)
+	txt("Prévia • Setas para mover",x,y+15,FS_SM,MUTED)
+	bottom := card.y + card.height + 14
+	bottom += draw_motion_controls(card.x,bottom,card.width)
+	gx := wide ? card.x + card.width + 24 : card.x
+	gy := wide ? card.y : bottom + 18
+	gw := body.x+body.width-gx-22
+	cols := max(1,int((gw+10)/150))
+	rows := clamp(int((body.height-74)/96),3,7)
+	count := cols*rows
+	n := len(text_fonts)
+	if n == 0 do return bottom-top
+	if text_fonts_settled() && (c.text_font < 0 || c.text_font >= n) do c.text_font = 0
+	pages := (n+count-1)/count
+	if font_page_seg != selected {
+		font_page_seg = selected
+		font_page = max(0,c.text_font/count)
+	}
+	font_page = clamp(font_page,0,pages-1)
+	txt("Fontes",gx,gy+8,FS_LG,TEXT)
+	if pages > 1 {
+		txt_c(rl.TextFormat("%d / %d",i32(font_page+1),i32(pages)),gx+gw-98,gy+9,FS_MD,MUTED)
+		if ui_btn({gx+gw-66,gy,30,30},"‹",false) do font_page = (font_page+pages-1)%pages
+		if ui_btn({gx+gw-30,gy,30,30},"›",false) do font_page = (font_page+1)%pages
+	}
+	tw := (gw+10)/f32(cols)-10
+	for j in 0..<min(count,n-font_page*count) {
+		i := font_page*count+j
+		f := text_fonts[i]
+		r := rl.Rectangle{gx+f32(j%cols)*(tw+10),gy+46+f32(j/cols)*96,tw,86}
+		if !rl.CheckCollisionRecs(r,body) do continue
+		on := c.text_font == i
+		rl.DrawRectangleRounded(r,0.2,6,on ? ACCENT_BG : (hovered(r) ? CONTROL : PANEL2))
+		if on do rl.DrawRectangleRoundedLinesEx(r,0.2,6,1.5,ACCENT)
+		mid := r.x+tw/2
+		sample := rl.MeasureTextEx(f.font,"Aa",34,1)
+		if sdf_ok do rl.BeginShaderMode(sdf_shader)
+		rl.DrawTextEx(f.font,"Aa",{mid-sample.x/2,r.y+9},34,1,on ? ACCENT : TEXT)
+		if sdf_ok do rl.EndShaderMode()
+		txt_c(f.name,mid,r.y+57,FS_MD,on ? ACCENT : MUTED)
+		if clicked(r) { c.text_font = i; dirty = true }
+	}
+	return max(bottom,gy+46+f32(rows)*96)-top+10
 }
 
 // inspector da faixa de legendas: estilo + botão para editar fala a fala.
