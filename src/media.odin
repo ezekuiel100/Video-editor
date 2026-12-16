@@ -930,14 +930,64 @@ caps_insert :: proc(c: ^Clip, t0, t1: f32, s: string) -> int {
 
 // botão "Texto": cria o clipe e coloca um segmento na trilha de vídeo do TOPO (overlay),
 // no playhead. Já seleciona p/ o usuário editar o conteúdo no inspector.
-add_text :: proc() {
-	slot := new_text_clip("Texto", 0.10, rl.WHITE)
+// Reserve uma camada acima dos vídeos sem deslocar os clipes existentes.
+title_track :: proc(start, dur: f32) -> int {
+	for tr := g_nv-1; tr >= 0; tr -= 1 {
+		if track_hidden[tr] do continue
+		if !track_locked[tr] && !mag_on(tr) && !fx_busy(tr, -1, start, dur) do return tr
+		for i in 0..<nsegs {
+			sg := &segs[i]
+			if sg.track != tr || !seg_blocks(i) || sg.start >= start+dur || sg.start+sg.dur <= start do continue
+			if !seg_src(i).is_text do return g_nv
+		}
+	}
+	return g_nv
+}
+
+title_y :: proc(start, size: f32) -> f32 {
+	for k in 0..<(2*MAXV+1) {
+		y := f32((k+1)/2) * (size+0.04)
+		if k%2 == 0 do y = -y
+		if abs(y)+size/2 > 0.5 do break
+		clear := true
+		for tr in 0..<g_nv {
+			if track_hidden[tr] do continue
+			i := seg_on_track_at(tr, start)
+			if i < 0 || !seg_src(i).is_text do continue
+			if abs(segs[i].py-y) < (size+seg_src(i).text_size*segs[i].scale)/2+0.015 {
+				clear = false
+				break
+			}
+		}
+		if clear do return y
+	}
+	return 0
+}
+
+add_another_title :: proc() {
+	if !selected_title() do return
+	c := seg_src(selected)
+	add_text("Texto", c.text_size, c.text_color, c.text_font, segs[selected].opacity)
+}
+
+add_text :: proc(content := "Texto", size: f32 = 0.10, color := rl.WHITE, font := 0, opacity: f32 = 1) {
+	if nsegs >= MAX_SEGS { set_toast("Timeline cheia"); return }
+	start := max(f32(0), st.playhead)
+	tr := title_track(start, IMG_DUR)
+	if tr >= MAXV { set_toast("Sem trilha livre neste ponto"); return }
+	slot := new_text_clip(content, size, color)
 	if slot < 0 do return
-	tr := free_track_from(g_nv - 1) // trilha de vídeo mais alta = vence no compositing (fica por cima)
-	if tr < 0 { set_toast("Trilha bloqueada"); return }
-	start := mag_on(tr) ? magnetic_pack(tr, -1, -1, st.playhead, clips[slot].dur) : free_start(tr, -1, st.playhead, clips[slot].dur)
+	if tr == g_nv do add_video_track()
+	clips[slot].text_font = font
+	y := title_y(start, size)
 	si := add_seg(slot, start, 0, clips[slot].dur, tr)
 	if si < 0 { set_toast("Timeline cheia"); return }
+	segs[si].opacity = opacity
+	segs[si].py = y
+	seg_clear_marks()
+	fx_clear_marks()
+	clear_sel_gap()
+	fx_sel, sel_trans = -1, -1
 	selected = si; bin_sel = -1; insp_tab = 0
 	seek_global(st.playhead)
 	st.active_tab = TAB_TEXT

@@ -1495,6 +1495,7 @@ draw_toolbar :: proc(sw, y, h: f32) {
 		else if t := hover_mix(r, hovered(r)); t > 0 do rl.DrawRectangleRounded(tab_bg, 0.32, 6, rl.ColorLerp(PANEL2, CONTROL, t))
 		if clicked(r) {
 			if i != TAB_AI do cutout_pick = -1
+			if i == TAB_TEXT do begin_title_draft()
 			st.active_tab = i
 		}
 		icol := active ? ACCENT : MUTED
@@ -2768,36 +2769,62 @@ selected_title :: proc() -> bool {
 	return c.is_text && !c.is_caps
 }
 
+// O rascunho usa seu próprio buffer, fora da mídia e do histórico do projeto.
+title_draft: Clip = {text_size = 0.10, text_color = rl.WHITE}
+title_draft_seg: Seg = {opacity = 1}
+title_field: TField
+draft_scroll, draft_total: f32
+
+begin_title_draft :: proc() {
+	inspector_clear_focus()
+	if selected_title() && !crop_mode {
+		selected = -1
+		seg_clear_marks()
+	}
+	draft_scroll = 0
+	font_page_seg = -2
+}
+
 draw_text_panel :: proc(r: rl.Rectangle) {
 	bin_import_hot = false
 	rl.DrawRectangleRec(r, PANEL)
-	heading: cstring = r.width < 320 ? "Texto" : "Editor de texto"
-	txt(heading, r.x + 20, r.y + 17, FS_LG, TEXT)
-	if ui_pill({r.x + r.width - 166, r.y + 10, 152, 32}, "+ Novo texto", true) {
-		inspector_clear_focus()
-		exit_src_preview()
-		add_text()
+	draft := !selected_title() || src_preview >= 0 || crop_mode
+	heading: cstring = draft ? "Novo texto" : "Editar texto"
+	txt(heading, r.x + 14, r.y + 17, FS_LG, TEXT)
+	action: cstring = draft ? "Adicionar à timeline" : "+ Novo texto"
+	if ui_pill({r.x + r.width - 166, r.y + 10, 152, 32}, action, true) {
+		if crop_mode {
+			set_toast("Conclua o recorte antes de adicionar texto")
+		} else if draft {
+			inspector_clear_focus()
+			exit_src_preview()
+			content := string(title_field.buf[:title_field.len])
+			if len(strings.trim_space(content)) == 0 do content = "Texto"
+			before := nsegs
+			add_text(content, title_draft.text_size, title_draft.text_color, title_draft.text_font, title_draft_seg.opacity)
+			if nsegs > before do title_field = {}
+		} else {
+			inspector_clear_focus()
+			add_another_title()
+		}
+		draft = !selected_title() || src_preview >= 0 || crop_mode
 	}
 	rl.DrawLineEx({r.x, r.y + 51}, {r.x+r.width, r.y + 51}, 1, LINE)
-	if !selected_title() || src_preview >= 0 || crop_mode {
-		txt_edit = false
-		tf_text.drag = false
-		txt_c("Selecione um texto na timeline", r.x+r.width/2, r.y+r.height/2, FS_MD, MUTED)
-		txt_c("ou adicione um novo texto.", r.x+r.width/2, r.y+r.height/2+22, FS_SM, MUTED)
-		return
+	if !draft {
+		if insp_last_seg != selected {
+			inspector_clear_focus()
+			insp_scroll, insp_total = 0, 0
+		}
+		insp_tab = 0
 	}
-	if insp_last_seg != selected {
-		inspector_clear_focus()
-		insp_scroll, insp_total = 0, 0
-	}
-	insp_tab = 0
-	draw_scrollable_controls({r.x, r.y+60, r.width, max(f32(1), r.height-66)})
+	draw_scrollable_controls({r.x, r.y+60, r.width, max(f32(1), r.height-66)}, draft)
 }
 
 font_page: int
 font_page_seg: int = -1
 
 draw_text_controls :: proc(c: ^Clip, sg: ^Seg, body: rl.Rectangle, top: f32) -> f32 {
+	draft := c == &title_draft
 	wide := body.width >= 680
 	x := body.x + 18
 	w := wide ? clamp(body.width * 0.37, 300, 440) : body.width - 42
@@ -2811,14 +2838,16 @@ draw_text_controls :: proc(c: ^Clip, sg: ^Seg, body: rl.Rectangle, top: f32) -> 
 	y += 30
 	fr := rl.Rectangle{x, y, w, 38}
 	rl.DrawRectangleRounded(fr, 0.3, 6, SUNK)
-	if !txt_edit do tf_set(&tf_text, c.text)
-	if tf_field(&tf_text, {x+4,y+4,w-8,30}, &txt_edit, true) do set_text_clip(c, string(tf_text.buf[:tf_text.len]))
+	field := draft ? &title_field : &tf_text
+	if !draft && !txt_edit do tf_set(field, c.text)
+	if tf_field(field, {x+4,y+4,w-8,30}, &txt_edit, true) && !draft do set_text_clip(c, string(field.buf[:field.len]))
+	if draft && field.len == 0 && !txt_edit do txt("Digite seu texto", x+12, y+11, FS_MD, MUTED)
 	rl.DrawRectangleRoundedLinesEx(fr, 0.3, 6, 1, txt_edit ? ACCENT : LINE)
 	if txt_edit && rl.IsKeyPressed(.ENTER) do txt_edit = false
 	y += 60
 	txt("Tamanho", x, y, FS_MD, TEXT)
 	txt_c(rl.TextFormat("%d%%", i32(c.text_size*100+0.5)), x+w-21,y,FS_MD,ACCENT)
-	if ui_slider(11,{x,y+25,w,16}, &c.text_size,0.03,0.4) do dirty = true
+	if ui_slider(draft ? 811 : 11,{x,y+25,w,16}, &c.text_size,0.03,0.4) && !draft do dirty = true
 	y += 54
 	sizes := [3]f32{0.05,0.10,0.16}
 	labels := [3]cstring{"Legenda","Subtítulo","Título"}
@@ -2826,7 +2855,7 @@ draw_text_controls :: proc(c: ^Clip, sg: ^Seg, body: rl.Rectangle, top: f32) -> 
 	for v,i in sizes do if abs(v-c.text_size)<0.001 do current = i
 	if i := ui_segmented({x,y,w,32},labels[:],current); i >= 0 {
 		c.text_size = sizes[i]
-		dirty = true
+		if !draft do dirty = true
 	}
 	y += 56
 	txt("Cor do texto",x,y,FS_MD,TEXT)
@@ -2839,17 +2868,18 @@ draw_text_controls :: proc(c: ^Clip, sg: ^Seg, body: rl.Rectangle, top: f32) -> 
 		rl.DrawCircleV({cx,cy},rad+3,same ? ACCENT : (hovered(hit) ? MUTED : CONTROL))
 		rl.DrawCircleV({cx,cy},rad+2,PANEL2)
 		rl.DrawCircleV({cx,cy},rad,col)
-		if clicked(hit) { c.text_color = col; dirty = true }
+		if clicked(hit) { c.text_color = col; if !draft do dirty = true }
 	}
 	y += 82
 	txt("Opacidade",x,y,FS_MD,TEXT)
 	txt_c(rl.TextFormat("%d%%",i32(sg.opacity*100+0.5)),x+w-21,y,FS_MD,ACCENT)
-	if ui_slider(12,{x,y+25,w,16}, &sg.opacity,0,1) do dirty = true
+	if ui_slider(draft ? 812 : 12,{x,y+25,w,16}, &sg.opacity,0,1) && !draft do dirty = true
 	y += 58
 	rl.DrawRectangleRec({x,y,w,1},SEP)
-	txt("Prévia • Setas para mover",x,y+15,FS_SM,MUTED)
+	hint: cstring = draft ? "Escolha o estilo antes de adicionar." : "Prévia • Setas para mover"
+	txt(hint,x,y+15,FS_SM,MUTED)
 	bottom := card.y + card.height + 14
-	bottom += draw_motion_controls(card.x,bottom,card.width)
+	if !draft do bottom += draw_motion_controls(card.x,bottom,card.width)
 	gx := wide ? card.x + card.width + 24 : card.x
 	gy := wide ? card.y : bottom + 18
 	gw := body.x+body.width-gx-22
@@ -2860,8 +2890,9 @@ draw_text_controls :: proc(c: ^Clip, sg: ^Seg, body: rl.Rectangle, top: f32) -> 
 	if n == 0 do return bottom-top
 	if text_fonts_settled() && (c.text_font < 0 || c.text_font >= n) do c.text_font = 0
 	pages := (n+count-1)/count
-	if font_page_seg != selected {
-		font_page_seg = selected
+	page_owner := draft ? -1 : selected
+	if font_page_seg != page_owner {
+		font_page_seg = page_owner
 		font_page = max(0,c.text_font/count)
 	}
 	font_page = clamp(font_page,0,pages-1)
@@ -2886,7 +2917,7 @@ draw_text_controls :: proc(c: ^Clip, sg: ^Seg, body: rl.Rectangle, top: f32) -> 
 		rl.DrawTextEx(f.font,"Aa",{mid-sample.x/2,r.y+9},34,1,on ? ACCENT : TEXT)
 		if sdf_ok do rl.EndShaderMode()
 		txt_c(f.name,mid,r.y+57,FS_MD,on ? ACCENT : MUTED)
-		if clicked(r) { c.text_font = i; dirty = true }
+		if clicked(r) { c.text_font = i; if !draft do dirty = true }
 	}
 	return max(bottom,gy+46+f32(rows)*96)-top+10
 }

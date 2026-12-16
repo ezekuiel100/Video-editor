@@ -350,7 +350,8 @@ draw_seg_inspector :: proc(area: rl.Rectangle) {
 		insp_tab = 0
 	}
 	if !valid || src_preview >= 0 || crop_mode {
-		inspector_clear_focus()
+		if st.active_tab != TAB_TEXT do inspector_clear_focus()
+		insp_num_id = -1
 		insp_last_seg = -1
 		// cabeçalho no mesmo formato do de um clipe (faixa PANEL2 + filete), estado vazio centrado
 		rl.DrawRectangleRec({ area.x, area.y, area.width, 44 }, PANEL2)
@@ -375,7 +376,7 @@ draw_seg_inspector :: proc(area: rl.Rectangle) {
 	}
 	c := seg_src(selected)
 	sg := &segs[selected]
-	if !c.is_text || c.is_caps do txt_edit = false
+	if st.active_tab != TAB_TEXT do txt_edit = false
 
 	// cabeçalho: nome do clipe + selo do tipo; abaixo, o que ajuda a reconhecê-lo
 	// (resolução e duração) em vez de um "Clipe selecionado" que não dizia nada.
@@ -420,25 +421,34 @@ draw_seg_inspector :: proc(area: rl.Rectangle) {
 	draw_scrollable_controls(body)
 }
 
-draw_scrollable_controls :: proc(body: rl.Rectangle) {
-	max_scroll := max(f32(0), insp_total - body.height)
+draw_scrollable_controls :: proc(body: rl.Rectangle, draft := false) {
+	scroll, total := insp_scroll, insp_total
+	if draft do scroll, total = draft_scroll, draft_total
+	max_scroll := max(f32(0), total - body.height)
 	if hovered(body) && ui_slider_active < 0 && !rl.IsMouseButtonDown(.LEFT) {
 		wheel := rl.GetMouseWheelMove()
 		if wheel != 0 {
-			insp_scroll -= wheel * 36
+			scroll -= wheel * 36
 			inspector_clear_focus()
 		}
 	}
-	insp_scroll = clamp(insp_scroll, 0, max_scroll)
+	scroll = clamp(scroll, 0, max_scroll)
 	insp_view = body
 	insp_content = true
 	rl.BeginScissorMode(i32(body.x), i32(body.y), i32(body.width), i32(body.height))
-	insp_total = inspector_controls(body)
+	if draft {
+		total = draw_text_controls(&title_draft, &title_draft_seg, body, body.y-scroll)
+		draft_scroll, draft_total = scroll, total
+	} else {
+		insp_scroll = scroll
+		total = inspector_controls(body)
+		insp_total = total
+	}
 	rl.EndScissorMode()
 	insp_content = false
-	if insp_total > body.height {
-		h := max(f32(20), body.height * body.height / insp_total)
-		sy := body.y + (body.height - h) * clamp(insp_scroll / (insp_total - body.height), 0, 1)
+	if total > body.height {
+		h := max(f32(20), body.height * body.height / total)
+		sy := body.y + (body.height - h) * clamp(scroll / (total - body.height), 0, 1)
 		rl.DrawRectangleRounded({ body.x + body.width - 7, body.y + 2, 3, body.height - 4 }, 1, 4, PANEL2)
 		rl.DrawRectangleRounded({ body.x + body.width - 7, sy, 3, h }, 1, 4, GRIP)
 	}

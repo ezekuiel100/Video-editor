@@ -273,3 +273,35 @@ text_history_shared_source_captured_once_and_restored_for_both_segments :: proc(
 	testing.expect(t, seg_src(left).text_size == 0.08 && seg_src(right).cap_box == 0.75)
 	testing.expect(t, segs[left].start == 10 && segs[right].start == 14 && nsegs == 2)
 }
+
+@(test)
+title_insert_preserves_settings :: proc(t: ^testing.T) {
+	t_reset(); defer th_cleanup()
+	old_tab := st.active_tab
+	defer st.active_tab = old_tab
+	add_text("Meu título", 0.16, rl.YELLOW, 3, 0.65)
+	if !testing.expect(t, nsegs == 1 && selected == 0) do return
+	c := seg_src(selected)
+	testing.expect(t, c.text == "Meu título" && c.text_color == rl.YELLOW && c.text_font == 3)
+	testing.expect(t, t_feq(c.text_size, 0.16) && t_feq(segs[selected].opacity, 0.65))
+	begin_title_draft()
+	testing.expect(t, selected == -1 && nsegs == 1 && c.text == "Meu título")
+}
+
+@(test)
+title_add_while_selected :: proc(t: ^testing.T) {
+	t_reset(); defer th_cleanup()
+	st.playhead = 2
+	add_text("Primeiro", 0.10, rl.YELLOW, 3, 0.65)
+	first := selected
+	add_another_title()
+	if !testing.expect(t, nsegs == 2 && selected == 1) do return
+	testing.expect(t, segs[first].src != segs[selected].src && segs[first].track != segs[selected].track)
+	testing.expect(t, segs[first].py != segs[selected].py && segs[selected].start == 2)
+	testing.expect(t, seg_src(selected).text_color == rl.YELLOW && seg_src(selected).text_font == 3 && t_feq(segs[selected].opacity, 0.65))
+	set_text_clip(seg_src(selected), "Segundo")
+	testing.expect(t, seg_src(first).text == "Primeiro")
+	track_locked[0] = true
+	add_another_title()
+	testing.expect(t, nsegs == 3 && g_nv == 4 && segs[selected].track == 3 && segs[selected].start == 2)
+}
