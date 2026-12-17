@@ -12,7 +12,7 @@ State :: struct {
 	zoom:       f32, // pixels por segundo = 20 * zoom
 	drag:       Drag,
 }
-Drag :: enum { None, Playhead, Clip, Bin, FadeIn, FadeOut, Vol, PreviewMove, Trans, TransDur, FxCenter, FxLib, FxClip, FxTrim, FxCtr }
+Drag :: enum { None, Playhead, Clip, Bin, FadeIn, FadeOut, Vol, PreviewMove, Trans, TransDur, FxCenter, FxLib, FxClip, FxTrim, FxCtr, Keyframe }
 trans_drag: int = -1 // tipo de transição sendo arrastado do painel (-1 = nenhum)
 sel_trans: int = -1  // transição/fade SELECIONADO na timeline = índice do seg (-1 = nenhum)
 sel_trans_kind: int = 0 // 0=transição de corte | 1=fade entrada | 2=fade saída | 3=overlay orgânico

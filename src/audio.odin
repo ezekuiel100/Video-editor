@@ -413,7 +413,7 @@ audio_secondary :: proc() {
 	pt := prof_beg(.Audio); defer prof_end(.Audio, pt)
 	// frame do seek: não religa mix — senão o master ainda não existe (play_clip=-1)
 	// e TODO clipe sob o playhead virava secundário, por cima do buffer velho.
-	if audio_hush_cooling() || player_seek_drag || st.drag == .Playhead {
+	if audio_hush_cooling() || player_seek_drag || st.drag == .Playhead || st.drag == .Keyframe {
 		for s in 0 ..< nclips {
 			c := &clips[s]
 			if c.mix_on && c.has_audio { rl.StopMusicStream(c.music); c.mix_on = false }

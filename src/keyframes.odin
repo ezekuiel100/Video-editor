@@ -84,6 +84,7 @@ key_diamond :: proc(x,y: f32, color: rl.Color) {
     rl.DrawRectanglePro({x,y,8,8},{4,4},45,color)
 }
 
+key_names := [8]cstring{"Escala","X","Y","Rotação","Opacidade","Brilho","Contraste","Saturação"}
 key_selected: int
 key_button :: proc(s: ^Seg, p: int, x,y: f32) {
     c := &s.anim.curves[p]
@@ -103,10 +104,7 @@ key_button :: proc(s: ^Seg, p: int, x,y: f32) {
     if clicked(r) {
         key_selected = p
         if i >= 0 {
-            key_field(s,p)^ = c.points[i].v
-            for j in i..<c.n-1 do c.points[j] = c.points[j+1]
-            c.n -= 1
-            c.points[c.n] = {}
+            key_remove(s,p,i)
         } else {
             v := key_eval(c,t,key_field(s,p)^)
             if !key_put(c,t,v) do set_toast("Limite de 32 keyframes por propriedade")
@@ -119,7 +117,7 @@ key_diamond_inner :: proc(x,y:f32) {
 }
 
 key_bar :: proc(s: ^Seg, x,y,w:f32, first,last:int) {
-    names := [8]cstring{"Escala","X","Y","Rotação","Opacidade","Brilho","Contraste","Saturação"}
+
     modes := [4]cstring{"Linear","Suave","Manter","Bézier"}
     p := key_selected
     if p < first || p >= last || s.anim.curves[p].n == 0 {
@@ -131,14 +129,14 @@ key_bar :: proc(s: ^Seg, x,y,w:f32, first,last:int) {
         txt("Keyframes  ·  clique no losango",x,y+5,FS_SM,MUTED)
         return
     }
-    if ui_btn({x,y,w-148,24},fmt.ctprintf("%s (%d)",names[p],c.n),false) {
+    if ui_btn({x,y,w-148,24},fmt.ctprintf("%s (%d)",key_names[p],c.n),false) {
         for k in 1..=last-first {
             j := first+(p-first+k)%(last-first)
             if s.anim.curves[j].n > 0 { key_selected=j; break }
         }
     }
     if ui_btn({x+w-144,y,82,24},modes[c.mode],true) {
-        graph = {si=selected, property=p, name=names[p], draft=c^, drag=-1}
+        graph = {si=selected, property=p, name=key_names[p], draft=c^, drag=-1}
         modal = .Graph
         return
     }

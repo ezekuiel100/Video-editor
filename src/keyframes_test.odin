@@ -82,3 +82,35 @@ keyframes_export_graph :: proc(t:^testing.T) {
     }
     clips[0].is_text=false
 }
+
+@(test)
+timeline_key_edits :: proc(t:^testing.T) {
+    t_reset(); defer th_cleanup()
+    nclips=0
+    src := new_text_clip("Teste",0.05,{255,255,255,255})
+    i := add_seg(src,4,0,8,1)
+    s := &segs[i]
+    s.anim.offset=2
+    c := &s.anim.curves[0]
+    key_put(c,3,1)
+    key_put(c,5,2)
+    key_put(c,8,3)
+    key_put(&s.anim.curves[1],5,0.2)
+    history_baseline()
+    k := key_retime(s,0,1,8)
+    testing.expect(t,k==1 && c.points[k].t==5 && c.n==3)
+    k=key_retime(s,0,k,20)
+    testing.expect(t,k==2 && c.points[k]==KeyPoint{10,2} && c.points[1].t==8)
+    k=key_retime(s,0,k,-1)
+    testing.expect(t,k==0 && c.points[k]==KeyPoint{2,2} && c.points[1].t==3)
+    history_tick()
+    key_remove(s,0,0)
+    key_remove(s,0,0)
+    key_remove(s,0,0)
+    testing.expect(t,c.n==0 && s.scale==3 && s.anim.curves[1].n==1)
+    history_tick()
+    do_undo()
+    testing.expect(t,c.n==3 && c.points[0].t==2)
+    do_undo()
+    testing.expect(t,c.points[1]==KeyPoint{5,2})
+}

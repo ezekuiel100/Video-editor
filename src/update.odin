@@ -200,7 +200,12 @@ update :: proc() {
 			tr := track_at_y(mp.y)
 			fi := fx_bar_at(mp)
 			si := seg_on_track_at(tr, tl_t(mp.x))
-			if si >= 0 && fi < 0 && track_locked[tr] {
+			if hit := timeline_key_hit(mp); hit.si>=0 {
+                timeline_key_select(hit)
+                key_remove(&segs[hit.si],hit.p,hit.k)
+                ctx_ate=true
+                set_toast("Keyframe removido")
+            } else if si >= 0 && fi < 0 && track_locked[tr] {
 				set_toast("Trilha bloqueada")
 			} else if fi >= 0 && track_locked[fxsegs[fi].track] {
 				set_toast("Trilha bloqueada")
@@ -261,7 +266,7 @@ update :: proc() {
 
 	// Delete/Backspace: item do bin selecionado tem prioridade (remove a mídia do
 	// editor); senão remove o segmento selecionado da timeline (Alt = deixa o vão)
-	if (rl.IsKeyPressed(.DELETE) || rl.IsKeyPressed(.BACKSPACE)) && !txt_edit && !search_focus && insp_num_id < 0 {
+	if st.drag != .Keyframe && (rl.IsKeyPressed(.DELETE) || rl.IsKeyPressed(.BACKSPACE)) && !txt_edit && !search_focus && insp_num_id < 0 {
 		if bin_marks_count() > 0 { // remove todas as mídias marcadas (tombstone; índices estáveis)
 			rm := 0
 			for k in 0 ..< nclips do if bin_marked[k] && !intrinsics.atomic_load(&clips[k].failed) { remove_media(k); rm += 1 }
@@ -396,7 +401,9 @@ update :: proc() {
 	bin_drop_show = false; bin_drop_newtrack = false // prévia do footprint do bin (recalculada no ramo .Bin abaixo)
 
 	// arrasto: mover playhead (scrub), mover/aparar um segmento, ou soltar do bin
-	if st.drag == .Playhead {
+	if st.drag == .Keyframe {
+        timeline_key_update(m.x)
+    } else if st.drag == .Playhead {
 		st.playhead = clamp(tl_t(m.x), 0, timeline_dur())
 		// todas as trilhas (não só o topo) + worker no streaming mais atrasado.
 		// ver scrub_at_playhead: título em cima não pode congelar o vídeo debaixo.
@@ -640,7 +647,7 @@ update :: proc() {
 			} else do set_toast("Solte o efeito sobre uma trilha de vídeo")
 			fxlib_drag = -1
 		}
-		if was_ph do seek_global(st.playhead)
+		if was_ph || st.drag == .Keyframe do seek_global(st.playhead)
 		if was_clip {
 			if magnetic && drag_clip >= 0 && drag_clip < nsegs && drag_trim == 0 && seg_marks_count() > 1 && seg_marked[drag_clip] {
 				seen: [MAXTRACKS]bool
@@ -742,8 +749,8 @@ update :: proc() {
 
 	// scrub streaming: sobe o frame que o worker decodificou (só na main thread);
 	// fora do scrub, deixa o worker ocioso.
-	if st.drag == .Playhead || player_seek_drag do scrub_abort_if_stale()
-	if st.drag != .Playhead && !player_seek_drag do intrinsics.atomic_store(&scrub_req_c, -1)
+	if st.drag == .Playhead || st.drag == .Keyframe || player_seek_drag do scrub_abort_if_stale()
+	if st.drag != .Playhead && st.drag != .Keyframe && !player_seek_drag do intrinsics.atomic_store(&scrub_req_c, -1)
 	if intrinsics.atomic_load(&scrub_ready) {
 		dc := scrub_done_c
 		// NÃO sobe o frame de scrub durante o PLAYBACK: um scrub tardio (o worker ainda estava

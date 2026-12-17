@@ -1028,7 +1028,7 @@ draw_seg_composited :: proc(i: int, vt, opac_mul, fx, fy, fw, fh: f32, sel_box: 
 		// alvo, mostra o filmstrip (cena certa, borrada) até o worker chegar. Playback
 		// contínuo não pisca thumb (catch-up).
 		lt := seg_local(i, vt)
-		dragging := st.drag == .Playhead || player_seek_drag
+		dragging := st.drag == .Playhead || st.drag == .Keyframe || player_seek_drag
 		waiting := dragging || !st.playing || intrinsics.atomic_load(&c.rsp_busy)
 		past_eof := c.eof_at > 0 && lt >= c.eof_at - 0.05 // além do fim real: congela (comportamento antigo)
 		if waiting && !past_eof && scrub_player_uses_thumb(c, lt) {

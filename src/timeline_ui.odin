@@ -405,7 +405,22 @@ draw_timeline :: proc(r: rl.Rectangle) {
 	// clique sobre uma barra de EFEITO tem prioridade sobre o clipe embaixo: marca consumed p/
 	// o loop de segmentos ignorar; a seleção/arraste do efeito é tratada em draw_fx_on_tracks.
 	if !consumed && st.drag == .None && modal == .None && rl.IsMouseButtonPressed(.LEFT) && fx_bar_at(rl.GetMousePosition()) >= 0 do consumed = true
-	ew_cursor := false // mouse sobre uma borda de aparo -> cursor de redimensionar
+	hot_key := Timeline_Key{si=-1}
+    if !consumed && !blade_mode && st.drag==.None && modal==.None {
+        mouse := rl.GetMousePosition()
+        hot_key=timeline_key_hit(mouse)
+        if hot_key.si>=0 && rl.IsMouseButtonPressed(.LEFT) {
+            consumed=true
+            if st.playing do toggle_play()
+            timeline_key_select(hot_key)
+            key_drag=hot_key
+            key_drag_x=mouse.x
+            key_drag_t=segs[selected].anim.curves[hot_key.p].points[hot_key.k].t
+            st.drag=.Keyframe
+            timeline_key_update(mouse.x)
+        }
+    }
+    ew_cursor := false // mouse sobre uma borda de aparo -> cursor de redimensionar
 	in_rows := rl.CheckCollisionPointRec(rl.GetMousePosition(), rows_clip)
 	g_sel_fi = {-1, -1}; g_sel_fo = {-1, -1}; g_sel_volbar = {} // alças do selecionado (repovoadas abaixo)
 	rl.BeginScissorMode(i32(rows_clip.x), i32(rows_clip.y), i32(rows_clip.width), i32(rows_clip.height))
@@ -825,6 +840,7 @@ draw_timeline :: proc(r: rl.Rectangle) {
 	dragging_audio := st.drag == .Vol || st.drag == .FadeIn || st.drag == .FadeOut
 	if ns_cursor do rl.SetMouseCursor(.RESIZE_NS)
 	else if blade_mode && over_lanes do rl.SetMouseCursor(.CROSSHAIR)
+	else if hot_key.si>=0 || st.drag==.Keyframe do rl.SetMouseCursor(.RESIZE_EW)
 	else if over_audio || dragging_audio do rl.SetMouseCursor(.POINTING_HAND)
 	else do rl.SetMouseCursor(ew_cursor || drag_trim != 0 ? .RESIZE_EW : .DEFAULT)
 
@@ -903,7 +919,9 @@ draw_timeline :: proc(r: rl.Rectangle) {
 		rl.DrawCircleLinesV({bx - 4, ruler.y + 12}, 2.5, blade_col)
 		rl.DrawCircleLinesV({bx + 4, ruler.y + 12}, 2.5, blade_col)
 	}
-	rl.EndScissorMode()
+	if st.drag==.Keyframe do timeline_key_hint(key_drag)
+    else if hot_key.si>=0 do timeline_key_hint(hot_key)
+    rl.EndScissorMode()
 
 	// barra de rolagem VERTICAL: só o DESENHO (o clique foi tratado lá em cima, antes do laço
 	// de segmentos). Aqui já não há scissor ativo e nada mais é desenhado sobre as trilhas,
