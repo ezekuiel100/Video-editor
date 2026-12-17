@@ -123,7 +123,9 @@ save_project_text :: proc() -> string {
         for curve,p in obj.anim.curves {
             for k in 0..<curve.n {
                     q := curve.points[k]
-                fmt.sbprintf(&b,"key %d %d %d %.6f %.6f %.6f\n",saved_si,p,curve.mode,obj.anim.offset,q.t,q.v)
+                fmt.sbprintf(&b,"key %d %d %d %.6f %.6f %.6f",saved_si,p,curve.mode,obj.anim.offset,q.t,q.v)
+                if curve.mode==3 do fmt.sbprintf(&b," %.9f %.9f",curve.handles[0],curve.handles[1])
+                strings.write_string(&b,"\n")
             }
         }
         if obj.motion_n > 0 {
@@ -418,7 +420,7 @@ load_project :: proc(path: string) -> bool {
 				if body != "" do append(&cueload, CueLoad{ mi, t0, t1, body })
 			}
         case "key":
-            if len(toks)!=7 { malformed=true; break }
+            if len(toks)!=7 && len(toks)!=9 { malformed=true; break }
             mi := strconv.parse_int(toks[1]) or_else -1
             p := strconv.parse_int(toks[2]) or_else -1
             mode := strconv.parse_int(toks[3]) or_else -1
@@ -427,10 +429,16 @@ load_project :: proc(path: string) -> bool {
             v := strconv.parse_f32(toks[6]) or_else 1e9
             lo := [8]f32{0.001,-10,-10,-3600,0,-1,-1,-1}
             hi := [8]f32{10,10,10,3600,1,1,1,1}
-            if mi<0 || mi>=len(segd) || p<0 || p>=8 || mode<0 || mode>2 || !(abs(off)<1e7 && abs(t)<1e7 && v>=lo[p] && v<=hi[p]) { malformed=true; break }
+            if mi<0 || mi>=len(segd) || p<0 || p>=8 || mode<0 || mode>3 || len(toks)!=(mode==3 ? 9 : 7) || !(abs(off)<1e7 && abs(t)<1e7 && v>=lo[p] && v<=hi[p]) { malformed=true; break }
             a := &segd[mi].anim
             a.offset=off
             a.curves[p].mode=mode
+            if mode==3 {
+                h0 := strconv.parse_f32(toks[7]) or_else -1
+                h1 := strconv.parse_f32(toks[8]) or_else -1
+                if !(h0>=0 && h0<=1 && h1>=0 && h1<=1) { malformed=true; break }
+                a.curves[p].handles={h0,h1}
+            }
             if !key_put(&a.curves[p],t,v) { malformed=true; break }
         case "segmotion":
             mi := len(toks)>1 ? (strconv.parse_int(toks[1]) or_else -1) : -1

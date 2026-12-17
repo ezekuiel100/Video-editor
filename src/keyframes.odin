@@ -8,6 +8,7 @@ KeyPoint :: struct { t, v: f32 }
 Curve :: struct {
     points: [32]KeyPoint,
     n, mode: int,
+    handles: [2]f32,
 }
 Animation :: struct {
     offset: f32,
@@ -52,8 +53,7 @@ key_eval :: proc(c: ^Curve, t, base: f32) -> f32 {
         a,b := c.points[i-1],c.points[i]
         if t >= b.t do continue
         u := (t-a.t)/(b.t-a.t)
-        if c.mode == 1 do u = u*u*(3-2*u)
-        if c.mode == 2 do u = 0
+        u = key_progress(c,u)
         return a.v+(b.v-a.v)*u
     }
     return c.points[c.n-1].v
@@ -120,7 +120,7 @@ key_diamond_inner :: proc(x,y:f32) {
 
 key_bar :: proc(s: ^Seg, x,y,w:f32, first,last:int) {
     names := [8]cstring{"Escala","X","Y","Rotação","Opacidade","Brilho","Contraste","Saturação"}
-    modes := [3]cstring{"Linear","Suave","Manter"}
+    modes := [4]cstring{"Linear","Suave","Manter","Bézier"}
     p := key_selected
     if p < first || p >= last || s.anim.curves[p].n == 0 {
         p = first
@@ -137,7 +137,11 @@ key_bar :: proc(s: ^Seg, x,y,w:f32, first,last:int) {
             if s.anim.curves[j].n > 0 { key_selected=j; break }
         }
     }
-    if ui_btn({x+w-144,y,82,24},modes[c.mode],true) do c.mode=(c.mode+1)%3
+    if ui_btn({x+w-144,y,82,24},modes[c.mode],true) {
+        graph = {si=selected, property=p, name=names[p], draft=c^, drag=-1}
+        modal = .Graph
+        return
+    }
     for d in 0..<2 {
         if ui_btn({x+w-58+30*f32(d),y,28,24},d==0 ? "<" : ">",false) {
             for k in 0..<c.n {
@@ -164,7 +168,10 @@ key_expr :: proc(s: Seg, p:int, clock:string="t") -> string {
     for i in 1..<c.n {
         l,r := c.points[i-1],c.points[i]
         u := fmt.tprintf("clip((%s-(%.6f))/%.7f,0,1)",t,l.t-a.anim.offset,r.t-l.t)
-        if c.mode == 1 do u=fmt.tprintf("(%s*%s*(3-2*%s))",u,u,u)
+        if c.mode == 1 || c.mode == 3 {
+            a1,a2,a3 := key_coefficients(&c)
+            u=fmt.tprintf("(%s*(%.9f+%s*(%.9f+%s*(%.9f))))",u,a1,u,a2,u,a3)
+        }
         if c.mode == 2 do u=fmt.tprintf("gte(%s,%.6f)",t,r.t-a.anim.offset)
         fmt.sbprintf(&b,"+(%.7f)*%s",r.v-l.v,u)
     }

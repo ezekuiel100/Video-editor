@@ -473,6 +473,7 @@ draw_modal :: proc(sw, sh: f32) {
 	g_modal_draw = true
 	defer g_modal_draw = false
 	if modal == .ResolveVideo { draw_resolution(sw, sh); return }
+	if modal == .Graph { draw_key_graph(sw, sh); return }
 	if modal == .Recovery { draw_recovery_modal(sw, sh); return }
 	if modal == .Crop { draw_crop_modal(sw, sh); return } // modal próprio (frame + retângulo)
 	if modal == .ProjSettings { draw_projset_modal(sw, sh); return } // proporção + resolução do projeto

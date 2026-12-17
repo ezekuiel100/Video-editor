@@ -20,6 +20,9 @@ keyframes_roundtrip :: proc(t:^testing.T) {
     testing.expect(t,key_eval(c,6,0)==0 && key_eval(c,8,0)==0.8)
     c.mode=1
     testing.expect(t,t_feq(key_eval(c,2,0),0.125))
+    c.mode=3
+    c.handles={0,1.0/3}
+    testing.expect(t,t_feq(key_eval(c,2,0),0.05))
     history_baseline()
     testing.expect(t,split_seg_at(i,8))
     history_tick(); do_undo()
@@ -30,7 +33,7 @@ keyframes_roundtrip :: proc(t:^testing.T) {
     defer os.remove(path)
     saved := save_project_text()
     testing.expect(t,os.write_entire_file(path,transmute([]u8)saved)==nil && load_project(path))
-    testing.expect(t,nsegs==2 && t_feq(motion_seg_at(segs[1],10).px,0.675))
+    testing.expect(t,nsegs==2 && t_feq(motion_seg_at(segs[1],10).px,0.45))
 }
 
 @(test)
@@ -41,6 +44,10 @@ keyframes_pixels :: proc(t:^testing.T) {
         end := [8]f32{1,0.25,0,90,1,0.05,0.1,0.2}
         key_put(&c,0.2,end[i])
         c.mode=1
+        if i==4 {
+            c.mode=3
+            c.handles={0,1.0/3}
+        }
     }
     b:=strings.builder_make(context.temp_allocator)
     strings.write_string(&b,"[1:v]format=rgba")
@@ -51,9 +58,10 @@ keyframes_pixels :: proc(t:^testing.T) {
     graph:=strings.to_string(b)
     out,state,err:=exec_capture([]string{"ffmpeg","-v","error","-f","lavfi","-i","color=black:s=160x90:r=10:d=0.3","-f","lavfi","-i","color=white:s=16x16:r=10:d=0.3","-filter_complex",graph,"-pix_fmt","gray","-f","rawvideo","pipe:1"},merge=true)
     if !testing.expectf(t,err==nil && state.exit_code==0 && len(out)==3*160*90,"ffmpeg %s",string(out[:min(len(out),500)])) do return
+    expected := [3]int{0,64,255}
     for frame in 0..<3 {
         v:=out[frame*160*90+45*160+80+20*frame]
-        testing.expectf(t,abs(int(v)-127*frame)<15,"frame %d got %d",frame,v)
+        testing.expectf(t,abs(int(v)-expected[frame])<15,"frame %d got %d",frame,v)
     }
 }
 

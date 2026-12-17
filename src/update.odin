@@ -139,7 +139,7 @@ update :: proc() {
 			else if modal == .Caps do caps_close()
 			else if modal == .Silence do sil_close()
 			else if modal == .ResolveVideo do resolve_video(false, false)
-			else if modal == .Export do modal = .None
+			else if modal == .Export || modal == .Graph do modal = .None
 		}
 		if modal == .Caps {
 			ctrl_caps := rl.IsKeyDown(.LEFT_CONTROL) || rl.IsKeyDown(.RIGHT_CONTROL)
