@@ -1094,6 +1094,7 @@ export_direct_plan :: proc(idxs: ^[MAX_SEGS]int, seg_inp: []int) -> (n: int, ok:
 		// sumiam do arquivo.
 		if export_seg_needs_compose(i) do return 0, false
 		if i >= len(seg_inp) || seg_inp[i] < 0 do continue
+		if export_frame(segs[i].start + segs[i].dur) <= export_frame(segs[i].start) do return 0, false
 		idxs[n] = i
 		n += 1
 	}
@@ -1109,7 +1110,7 @@ export_direct_plan :: proc(idxs: ^[MAX_SEGS]int, seg_inp: []int) -> (n: int, ok:
 	}
 	for a in 1 ..< n {
 		prev := segs[idxs[a - 1]]
-		if segs[idxs[a]].start < prev.start + prev.dur - 0.02 do return 0, false
+		if export_frame(segs[idxs[a]].start) < export_frame(prev.start + prev.dur) do return 0, false
 	}
 	return n, true
 }
@@ -1133,7 +1134,7 @@ export_err_is_nvenc :: proc(s: string) -> bool {
 
 // cadeia de um clipe no caminho direto: trim + (crop) + (scale) + fps 30 + pad no canvas.
 // setpts zera (concat não usa tempo absoluto). Sem overlay, sem rgba.
-export_emit_direct_clip :: proc(fb: ^strings.Builder, i, W, H, piece: int, seg_inp: []int) {
+export_emit_direct_clip :: proc(fb: ^strings.Builder, i, W, H: int, seg_inp: []int) {
 	sg := segs[i]
 	cc := &clips[sg.src]
 	sp := sg.speed <= 0 ? 1 : sg.speed
@@ -1152,7 +1153,7 @@ export_emit_direct_clip :: proc(fb: ^strings.Builder, i, W, H, piece: int, seg_i
 			strings.write_string(fb, export_still_loop(sg.dur))
 			export_emit_kenburns(fb, i, segW, segH, 0, 0, "yuv420p")
 			export_concat_fit(fb, W, H, W, H)
-			fmt.sbprintf(fb, ",setsar=1[p%d];", piece)
+			fmt.sbprintf(fb, ",setsar=1")
 			return
 		}
 		fmt.sbprintf(fb, "format=yuv420p")
@@ -1164,14 +1165,13 @@ export_emit_direct_clip :: proc(fb: ^strings.Builder, i, W, H, piece: int, seg_i
 		fmt.sbprintf(fb, ",fps=30")
 		fmt.sbprintf(fb, ",setsar=1")
 		strings.write_string(fb, export_still_loop(sg.dur))
-		fmt.sbprintf(fb, "[p%d];", piece)
 		return
 	}
-	fmt.sbprintf(fb, "%strim=%.3f:%.3f,setpts=(PTS-STARTPTS)/%.5f", exp_vin(seg_inp[i]), t0, t1, sp)
+	fmt.sbprintf(fb, "%strim=%.3f:%.3f,settb=AVTB,setpts=(PTS-STARTPTS)/%.5f", exp_vin(seg_inp[i]), t0, t1, sp)
 	if sg.zoom_anim {
 		export_emit_kenburns(fb, i, segW, segH, 0, 0, "yuv420p")
 		export_concat_fit(fb, W, H, W, H)
-		fmt.sbprintf(fb, ",setsar=1[p%d];", piece)
+		fmt.sbprintf(fb, ",setsar=1")
 		return
 	}
 	if seg_cropped(i) {
@@ -1185,31 +1185,41 @@ export_emit_direct_clip :: proc(fb: ^strings.Builder, i, W, H, piece: int, seg_i
 	// — tamanho 1440x1918 nos dois, e o export morria ("Input link in0:v0 parameters
 	// do not match"). Sem isto um slideshow de fotos quebra.
 	fmt.sbprintf(fb, ",format=yuv420p,setsar=1")
-	fmt.sbprintf(fb, "[p%d];", piece)
+}
+
+// Arredonde limites absolutos. Arredondar cada duração separadamente
+// acumula o erro a cada corte, enquanto adelay segue o relógio da timeline.
+export_frame :: proc(t: f32) -> int {
+	return int(math.round(f64(t)*30))
+}
+
+export_black_frames :: proc(fb: ^strings.Builder, W, H, frames, piece: int) {
+	fmt.sbprintf(fb, "color=c=black:s=%dx%d:r=30,trim=end_frame=%d,format=yuv420p,setsar=1[p%d];", W, H, frames, piece)
 }
 
 export_emit_direct_video :: proc(fb: ^strings.Builder, idxs: []int, W, H: int, total: f32, seg_inp: []int) -> string {
-	GAP :: f32(0.02)
-	piece := 0
-	tcur: f32 = 0
+	piece, cursor := 0, 0
 	for idx in idxs {
 		sg := segs[idx]
-		if sg.start > tcur + GAP {
-			fmt.sbprintf(fb, "color=c=black:s=%dx%d:r=30:d=%.3f,format=yuv420p,setsar=1,pad=%d:%d:(ow-iw)/2:(oh-ih)/2:color=black[p%d];", W, H, sg.start - tcur, W, H, piece)
+		first, end := export_frame(sg.start), export_frame(sg.start + sg.dur)
+		if first > cursor {
+			export_black_frames(fb, W, H, first - cursor, piece)
 			piece += 1
 		}
-		export_emit_direct_clip(fb, idx, W, H, piece, seg_inp)
+		export_emit_direct_clip(fb, idx, W, H, seg_inp)
+		// O trim da fonte e a conversão de velocidade podem entregar um quadro
+		// a menos ou a mais. Complete a cauda antes de limitar o trecho.
+		fmt.sbprintf(fb, ",tpad=stop_mode=clone:stop=%d,trim=end_frame=%d[p%d];", end-first, end-first, piece)
 		piece += 1
-		tcur = sg.start + sg.dur
+		cursor = end
 	}
-	if tcur < total - GAP {
-		fmt.sbprintf(fb, "color=c=black:s=%dx%d:r=30:d=%.3f,format=yuv420p,setsar=1,pad=%d:%d:(ow-iw)/2:(oh-ih)/2:color=black[p%d];", W, H, total - tcur, W, H, piece)
+	if last := export_frame(total); last > cursor {
+		export_black_frames(fb, W, H, last - cursor, piece)
 		piece += 1
 	}
-	if piece <= 0 do return "p0"
 	if piece == 1 do return "p0"
 	for k in 0 ..< piece do fmt.sbprintf(fb, "[p%d]", k)
-	fmt.sbprintf(fb, "concat=n=%d:v=1:a=0[vcat];", piece)
+	fmt.sbprintf(fb, "concat=n=%d:v=1:a=0,settb=1/30,setpts=N[vcat];", piece)
 	return "vcat"
 }
 
@@ -1935,7 +1945,7 @@ export_build_args :: proc(out: string, gpu: bool, dry := false) -> (args: [dynam
 	// TETO DE DURAÇÃO no arquivo: se o áudio (amix/atempo) passar de `total` por
 	// arredondamento, o muxer espera frames de vídeo que o `color=d=total` já não
 	// emite — e a exportação não termina. -t fecha o arquivo na duração da timeline.
-	tlim := fmt.tprintf("%.3f", total + 0.05)
+	tlim := fmt.tprintf("%.6f", total)
 	append(&args, "-t", tlim, "-max_muxing_queue_size", "4096")
 
 	// QUALIDADE: CQ (NVENC) / CRF (x264/x265/VP9) — nº maior = arquivo menor. Auto = alta

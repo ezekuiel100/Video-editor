@@ -1402,6 +1402,28 @@ export_clipe_simples_nao_usa_rgba :: proc(t: ^testing.T) {
 }
 
 @(test)
+export_cortes_fracionarios_seguem_audio :: proc(t: ^testing.T) {
+	t_export_reset()
+	for i in 0 ..< 20 do add_seg(0, f32(i)*0.315, 0, 0.315)
+	_, g := t_build(t)
+	// 6,3 s a 30 fps = 189 quadros. Arredondar cada corte daria só 180.
+	testing.expect(t, strings.count(g, "trim=end_frame=9[p") == 11)
+	testing.expect(t, strings.count(g, "trim=end_frame=10[p") == 9)
+	testing.expect(t, strings.contains(g, "concat=n=20:v=1:a=0,settb=1/30,setpts=N"))
+	testing.expect(t, strings.contains(g, "adelay=5985:all=1"))
+}
+
+@(test)
+export_vao_curto_cruza_limite_de_quadro :: proc(t: ^testing.T) {
+	t_export_reset()
+	add_seg(0, 0, 0, 1.01)
+	add_seg(1, 1.025, 0, 1)
+	_, g := t_build(t)
+	testing.expect(t, strings.contains(g, "r=30,trim=end_frame=1,format=yuv420p,setsar=1[p1]"))
+	testing.expect(t, strings.contains(g, "concat=n=3:v=1:a=0"))
+}
+
+@(test)
 export_cortes_sequenciais_usam_concat :: proc(t: ^testing.T) {
 	t_export_reset()
 	add_seg(0, 0, 0, 10)
