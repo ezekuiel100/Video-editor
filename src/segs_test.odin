@@ -1112,6 +1112,17 @@ copiar_colar_ajustes_do_inspector :: proc(t: ^testing.T) {
 }
 
 @(test)
+copiar_colar_ajustes_preserva_volume_zero :: proc(t: ^testing.T) {
+	t_reset()
+	a := add_seg(0, 0, 0, 10, 0)
+	b := add_seg(1, 20, 0, 8, 0)
+	segs[a].vol = 0
+	testing.expect(t, copy_effects(a), "volume 0% conta como ajuste copiável")
+	testing.expect(t, paste_effects(b) >= 0, "cola no segundo clipe")
+	testing.expect(t, t_feq(segs[b].vol, 0), "volume 0% preservado ao colar (não vira 100%)")
+}
+
+@(test)
 copiar_efeitos_vazio_nao_suja_clipboard :: proc(t: ^testing.T) {
 	t_reset()
 	a := add_seg(0, 0, 0, 5)

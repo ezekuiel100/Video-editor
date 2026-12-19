@@ -42,7 +42,7 @@ Seg :: struct {
 	in_off: f32, // deslocamento dentro da fonte (s) — ponto de entrada
 	dur:    f32, // duração do segmento (s)
 	// controles de áudio por segmento (aplicados no stream ativo via SetMusicVolume)
-	vol:      f32,  // multiplicador de volume (1 = 100%); 0 no zero-value tratado como 1
+	vol:      f32,  // multiplicador de volume (0 = silêncio, 1 = 100%)
 	muted:    bool, // silencia este segmento
 	fade_in:  f32,  // duração do fade-in de áudio (s)
 	fade_out: f32,  // duração do fade-out de áudio (s)
@@ -807,7 +807,7 @@ seg_has_adjustments :: proc(sg: Seg) -> bool {
 	s := sg.scale <= 0 ? 1 : sg.scale
 	o := sg.opacity
 	sp := sg.speed <= 0 ? 1 : sg.speed
-	v := sg.vol == 0 ? 1 : sg.vol
+	v := sg.vol
 	cropped := sg.crop_w > 0.001 && sg.crop_h > 0.001 && (sg.crop_w < 0.999 || sg.crop_h < 0.999)
 	return key_any(sg.anim) || fx_any(sg) ||
 		abs(s - 1) > 0.001 || abs(sg.px) > 0.001 || abs(sg.py) > 0.001 || abs(sg.rot) > 0.5 || abs(o - 1) > 0.001 ||
@@ -938,7 +938,7 @@ apply_seg_fx :: proc(si: int) {
 	sg.crop2_x = a.crop2_x; sg.crop2_y = a.crop2_y; sg.crop2_w = a.crop2_w; sg.crop2_h = a.crop2_h
 	sg.mask = a.mask
 	sg.vfin = a.vfin; sg.vfout = a.vfout; sg.trans = a.trans; sg.trans_mode = a.trans_mode
-	sg.vol = a.vol == 0 ? 1 : a.vol
+	sg.vol = a.vol
 	sg.muted = a.muted; sg.fade_in = a.fade_in; sg.fade_out = a.fade_out
 	sg.fx_bright = a.fx_bright; sg.fx_contrast = a.fx_contrast
 	sg.fx_satur = a.fx_satur; sg.fx_look = a.fx_look
