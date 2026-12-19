@@ -697,6 +697,22 @@ velocidade_empurra_efeito_da_trilha :: proc(t: ^testing.T) {
 }
 
 @(test)
+velocidade_respeita_audio_bloqueado :: proc(t: ^testing.T) {
+	t_reset()
+	v := add_seg(0, 0, 0, 10)
+	a := add_seg(0, 0, 0, 10, MAXV)
+	b := add_seg(1, 10, 0, 5, MAXV)
+	segs[a].aonly = true
+	segs[b].aonly = true
+	track_locked[MAXV] = true
+	apply_seg_speed(v, 2)
+	testing.expect(t, segs[v].dur == 5 && seg_speed(v) == 2)
+	testing.expect(t, segs[a].dur == 10 && seg_speed(a) == 1 && segs[b].start == 10)
+	apply_seg_speed(a, 0.5)
+	testing.expect(t, segs[a].dur == 10 && seg_speed(a) == 1 && segs[b].start == 10)
+}
+
+@(test)
 velocidade_audio_separado_acompanha :: proc(t: ^testing.T) {
 	t_reset()
 	v := add_seg(0, 0, 0, 10)

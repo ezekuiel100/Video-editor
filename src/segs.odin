@@ -536,7 +536,7 @@ speed_twin :: proc(si: int) -> int {
 // encolhia o clipe, o vizinho do corte virava parede, e voltar a 1x não devolvia
 // a parte acelerada. Áudio separado que ainda está em sincronia acompanha.
 apply_seg_speed :: proc(si: int, new_speed: f32) {
-	if si < 0 || si >= nsegs do return
+	if si < 0 || si >= nsegs || track_locked[segs[si].track] do return
 	c := seg_src(si)
 	if c.is_img || c.is_text do return
 	nsp := new_speed <= 0 ? f32(1) : new_speed
@@ -555,7 +555,7 @@ apply_seg_speed :: proc(si: int, new_speed: f32) {
 		speed_ripple(k, old_end, delta)
 	}
 	fit(si, nsp, new_dur)
-	if twin >= 0 do fit(twin, nsp, new_dur)
+	if twin >= 0 && !track_locked[segs[twin].track] do fit(twin, nsp, new_dur)
 }
 
 fx_free_start :: proc(tr, mv: int, proposed, dur: f32) -> f32 { // empurra p/ a direita até um vão livre
