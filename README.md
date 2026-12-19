@@ -1,8 +1,8 @@
 # Editor de Vídeo
 
-Editor de vídeo não-linear, escrito em **[Odin](https://odin-lang.org/)** com **raylib**. Interface *immediate-mode* desenhada à mão, decodificação de vídeo/áudio via **ffmpeg** (sem bindings C) e o áudio como relógio-mestre de sincronia.
+Editor de vídeo não linear para Windows, escrito em **[Odin](https://odin-lang.org/)** com **raylib**. Usa uma interface de modo imediato, FFmpeg para processar mídia e o áudio como referência para sincronizar a reprodução.
 
-> Fonte em `src/` (mesmo `package main`, `odin build src`). Roda no Windows.
+Este guia cobre o [editor para Windows](src/). Para a versão independente em Kotlin, Jetpack Compose e Media3, consulte o [guia do Android](android/README.md).
 
 ---
 
@@ -72,7 +72,8 @@ Selecione um vídeo ou uma imagem e abra o inspetor de Vídeo. Clique no losango
 ## Requisitos
 
 - **[Odin](https://odin-lang.org/)** — build usado no desenvolvimento: `dev-2026-06-nightly`.
-- **ffmpeg** e **ffprobe** — dependência dura (todo decode/probe/export passa por eles). Ao rodar **do código-fonte**, precisam estar no `PATH`. *(O **instalador** já empacota os dois ao lado do editor — o usuário final **não** precisa instalar ffmpeg; ver [Gerar o instalador](#gerar-o-instalador).)*
+- **FFmpeg e FFprobe** — para rodar a partir do código-fonte, deixe `ffmpeg.exe` e `ffprobe.exe` no `PATH`. O [instalador](#gerar-o-instalador) já inclui os dois.
+- **DLLs do FFmpeg** (opcionais) — para usar o decodificador persistente ao arrastar o cursor da timeline (*scrub*), coloque `avutil-61.dll`, `swscale-10.dll`, `swresample-7.dll`, `avcodec-63.dll` e `avformat-63.dll` ao lado de `editor.exe`. Use as versões indicadas porque o código acessa campos específicos das estruturas dessas bibliotecas.
 - **Windows** — usa `core:sys/windows` (diálogo de arquivo `GetOpenFileNameW`, *Job Objects* pra não deixar ffmpeg órfão).
 - **GPU NVIDIA** *(opcional)* — acelera o decode; sem ela, roda por software.
 
@@ -130,7 +131,8 @@ Instala o editor com **ffmpeg, Python, bibliotecas de IA e ambos os modelos SAM 
 **Pré-requisitos (uma vez):**
 
 - **[Inno Setup](https://jrsoftware.org/isdl.php) 6.3+** — `winget install JRSoftware.InnoSetup`
-- **`dist/ffmpeg.exe`** e **`dist/ffprobe.exe`** — um build **GPL win64** do ffmpeg (com `nvenc`/`nvdec`/`libx264`/`libvorbis`), copiados para a pasta `dist/`.
+- **`dist/ffmpeg.exe` e `dist/ffprobe.exe`** — use um build GPL win64 com `nvenc`, `nvdec`, `libx264` e `libvorbis`. Inclua também `dist/LICENSE-ffmpeg.txt`, que o Inno Setup exibe e instala.
+- **DLLs opcionais** — coloque os cinco arquivos listados em [Requisitos](#requisitos) em `third_party/ffmpeg/bin/`. O script copia os disponíveis para `dist/` e avisa se algum faltar. O Inno Setup inclui as DLLs presentes em `dist/`.
 - **`stt/`** — Whisper (cli + `ggml-small.bin`). Se faltar, o `build-installer.ps1` chama `fetch-stt.ps1`.
 - **Python 3.12 x64** e as dependencias de `setup-cutout.ps1` na maquina de build. `fetch-cutout.ps1` prepara `dist/cutout-bundle` e verifica os dois modelos offline antes de empacotar; o Python instalado no desenvolvedor nao e distribuido como virtualenv.
 - **rc.exe** (Windows SDK) — compila o recurso do ícone.
@@ -147,9 +149,9 @@ O script compila o ícone (`icon.rc` → `icon.res`), recompila o `editor.exe` e
 dist\Output\EditorDeVideo-Setup.exe
 ```
 
-> A cada release, suba a versão em `setup.iss` (`#define MyAppVersion "1.0.1"`) para aparecer certo em "Adicionar ou remover programas".
+> Antes de gerar uma nova versão, atualize `MyAppVersion` em `setup.iss`. Esse valor aparece em “Adicionar ou remover programas”.
 
-**Licença:** o ffmpeg empacotado é **GPLv3** (por causa do `libx264`). O editor o invoca como processo separado (não linka → o editor não vira GPL), mas a redistribuição do binário exige incluir a licença (o instalador já mostra e instala `LICENSE-ffmpeg.txt`).
+**Licenças** — ao preparar a distribuição, confira as licenças dos executáveis e das DLLs do FFmpeg incluídos no pacote.
 
 ---
 
@@ -178,9 +180,10 @@ Também dá pra arrastar arquivos de vídeo pra dentro da janela (vão pro bin).
 ## Como funciona (decisões de arquitetura)
 
 - **UI *immediate-mode* à mão sobre raylib**, não ImGui (este build do Odin não traz `vendor:imgui`). A barra de título, botões e painéis são todos desenhados a cada frame.
-- **Vídeo via ffmpeg por pipe, não bindings C.** ffmpeg/ffprobe resolvem pelo `PATH`.
+- **Processamento de vídeo** — o editor consulta os metadados com FFprobe e usa processos FFmpeg para decodificar vídeo por *pipe* e exportar o projeto.
   - **Clipes curtos** (≤ 45 s e dentro do orçamento de RAM) são pré-decodificados **inteiros para a RAM** numa thread de fundo (`ffmpeg -f rawvideo -pix_fmt rgb24 …`), a **1280×720**. Play/seek = só indexar o frame e `UpdateTexture` → **seek instantâneo**.
   - **Clipes longos** viram **streaming** (decode ao vivo, `-ss` por seek); áudio extraído sob demanda em janela móvel.
+  - **Arraste do cursor em clipes com streaming** — no caminho por software, `lav.odin` carrega as DLLs da libav e mantém o arquivo e o decodificador abertos por clipe. Assim, pequenos avanços podem reaproveitar o estado da decodificação. Se as DLLs estiverem indisponíveis ou a decodificação falhar, o editor recorre ao FFmpeg em processo separado.
 - **Áudio = relógio-mestre.** A trilha é extraída para WAV e tocada via `rl.Music`; o vídeo indexa `GetMusicTimePlayed(music) * fps`. Isso mantém A/V em sincronia inclusive atravessando cortes.
 - **Fonte com SDF** (Segoe UI, *signed distance field*) pra ficar nítida em qualquer tamanho — sempre via `txt()`/`txt_c()` (a fonte default do raylib não é usada).
 - **Sem processos órfãos** — cada ffmpeg entra num *Job Object* do Windows com `KILL_ON_JOB_CLOSE`, então morre junto com o editor mesmo em caso de crash.
@@ -214,9 +217,27 @@ src/                # package main (odin build src)
   timeline_ui.odin  # draw_timeline
   stt.odin          # voz para texto (whisper.cpp)
   update.odin       # update() (input / drag / atalhos)
+  lav.odin          # decodificador persistente para o scrub
+  resolution.odin   # diálogo de resolução ao importar vídeo
+  audio_plan.odin   # preparação do áudio para o preview
+  silence.odin      # detecção e corte de silêncios
+  cutout.odin       # integração com o recorte por IA
+  mask.odin         # máscaras de clipe
+  motion.odin       # rastreamento de movimento
+  keyframes.odin    # interpolação de propriedades animadas
+  key_graph.odin    # editor de curvas
+  timeline_keys.odin # keyframes na timeline
+  inspector.odin    # controles do inspetor
+  icons.odin        # ícones da interface
+  theme.odin        # tema da interface
+  text_history.odin # histórico de edições de texto
+  recovery.odin     # salvamento automático e recuperação
+  shot.odin         # captura da janela pelo modo -shot
   *_test.odin       # testes (mesmo pacote)
   bench.odin        # modo -bench
   icon.png          # #load no main (ícone da janela)
+android/            # aplicativo Android independente
+landing/            # página de apresentação local (ignorada pelo Git)
 editor.exe          # build release (sai na raiz)
 editor_debug.exe    # build debug
 build-installer.ps1 # recompila e gera o instalador (1 comando)
