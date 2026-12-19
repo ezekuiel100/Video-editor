@@ -1745,3 +1745,24 @@ canvas_blur_strength_persists_and_scales :: proc(t: ^testing.T) {
     _, graph4k := t_build(t)
     testing.expect(t, strings.contains(graph4k, "gblur=sigma=237.600:steps=3"), "4K keeps relative strength")
 }
+
+@(test)
+export_fx_intervalo_inclusivo :: proc(t: ^testing.T) {
+	t_export_reset()
+	add_seg(0, 0, 0, 5, 0)
+	nfx = 1
+	fxsegs[0] = FxSeg{kind = FX_BLUR_PART, track = 1, start = 1.125, dur = 0.75, amount = 0.5, angle = 1}
+	_, graph := t_build(t)
+	gate :: "enable='between(t\\,1.125\\,1.875)'"
+	testing.expect(t, strings.contains(graph, "cp=3:" + gate), "limitar boxblur")
+	testing.expect(t, strings.contains(graph, "':" + gate + ",scale="), "limitar mascara")
+	testing.expect(t, strings.contains(graph, "overlay=0:0:" + gate + ":eof_action=pass"), "mesmo intervalo no overlay")
+	for kind in ([]int{FX_GRAIN, FX_SPOT}) {
+		b: strings.Builder
+		e := fxsegs[0]
+		e.kind = kind
+		export_emit_track_fx(&b, e, 0, 320, 180)
+		testing.expect(t, !strings.contains(strings.to_string(b), "enable="), "preservar estado do filtro")
+		strings.builder_destroy(&b)
+	}
+}

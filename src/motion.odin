@@ -304,7 +304,7 @@ motion_expr :: proc(e: ^FxSeg, axis: int, lo, hi: int) -> string {
     return fmt.tprintf("if(lt(T\\,%.6f)\\,%s\\,%s)", e.start+e.motion[m].t, motion_expr(e,axis,lo,m), motion_expr(e,axis,m,hi))
 }
 
-motion_export :: proc(fb: ^strings.Builder, e: FxSeg, k, w, h: int) {
+motion_export :: proc(fb: ^strings.Builder, e: FxSeg, k, w, h: int, gate := "enable=1") {
     ee := e
     x := motion_expr(&ee, 0, 0, e.motion_n-1); y := motion_expr(&ee, 1, 0, e.motion_n-1)
     rad := e.radius <= 0 ? f32(0.22) : e.radius
@@ -312,7 +312,7 @@ motion_export :: proc(fb: ^strings.Builder, e: FxSeg, k, w, h: int) {
     mask := e.angle < 0.5 ? fmt.tprintf("lte(%s\\,%.6f)",dist,rad) : fmt.tprintf("clip((%.6f-%s)/0.03\\,0\\,1)",rad,dist)
     r := clamp(e.amount,0,1)*0.10*f32(min(w,h))
     mw := min(w,320); mh := max(2,int(f32(mw)*f32(h)/f32(w)))
-    fmt.sbprintf(fb,"split[mtA%d][mtB%d];[mtB%d]boxblur=lr=%.1f:lp=3:cr=%.1f:cp=3,format=rgba,split[mtR%d][mtW%d];[mtW%d]scale=%d:%d,format=gray,geq=lum='255*(%s)',scale=%d:%d,format=gray[mtM%d];[mtR%d][mtM%d]alphamerge[mtC%d];[mtA%d][mtC%d]overlay=0:0", k,k,k,r,r/2,k,k,k,mw,mh,mask,w,h,k,k,k,k,k,k)
+    fmt.sbprintf(fb,"split[mtA%d][mtB%d];[mtB%d]boxblur=lr=%.1f:lp=3:cr=%.1f:cp=3:%s,format=rgba,split[mtR%d][mtW%d];[mtW%d]scale=%d:%d,format=gray,geq=lum='255*(%s)':%s,scale=%d:%d,format=gray[mtM%d];[mtR%d][mtM%d]alphamerge[mtC%d];[mtA%d][mtC%d]overlay=0:0", k,k,k,r,r/2,gate,k,k,k,mw,mh,mask,gate,w,h,k,k,k,k,k,k)
 }
 
 

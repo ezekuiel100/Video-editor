@@ -891,10 +891,17 @@ export_color_filters :: proc(fb: ^strings.Builder, sg: Seg) {
 	}
 }
 
+// Mesmo intervalo inclusivo no filtro e no overlay, sem remover quadros
+// do ramo secundário nem alterar os tempos usados pelo rastreamento.
+export_fx_enable :: proc(e: FxSeg) -> string {
+	return fmt.tprintf("enable='between(t\\,%.3f\\,%.3f)'", e.start, e.start + e.dur)
+}
+
 // filtro de um clipe de EFEITO DE FAIXA (já com o pad de entrada impresso). Sem geq RGB —
 // isso travava o export (ver t_assert_geq_barato). Distortion com mapa vai por outro ramo.
 export_emit_track_fx :: proc(fb: ^strings.Builder, e: FxSeg, k, W, H: int) {
-	if e.kind == FX_BLUR_PART && e.motion_n > 0 { motion_export(fb, e, k, W, H); return }
+	gate := export_fx_enable(e)
+	if e.kind == FX_BLUR_PART && e.motion_n > 0 { motion_export(fb, e, k, W, H, gate); return }
 	amt := clamp(e.amount, 0, 1)
 	switch e.kind {
 	case FX_DISTORT: // fallback (mapa falhou): aproximação por lente
@@ -919,13 +926,13 @@ export_emit_track_fx :: proc(fb: ^strings.Builder, e: FxSeg, k, W, H: int) {
 			if cw < 2 do cw = 2; if ch < 2 do ch = 2
 			ox := int(cx*f32(W) - f32(cw)/2 + 0.5); oy := int(cy*f32(H) - f32(ch)/2 + 0.5)
 			ox = clamp(ox, 0, max(0, W-cw)); oy = clamp(oy, 0, max(0, H-ch))
-			fmt.sbprintf(fb, "split[bpA%d][bpB%d];[bpB%d]boxblur=lr=%.1f:lp=3:cr=%.1f:cp=3[bpBb%d];[bpBb%d]crop=%d:%d:%d:%d[bpC%d];[bpA%d][bpC%d]overlay=%d:%d",
-				k, k, k, r, r/2, k, k, cw, ch, ox, oy, k, k, k, ox, oy)
+			fmt.sbprintf(fb, "split[bpA%d][bpB%d];[bpB%d]boxblur=lr=%.1f:lp=3:cr=%.1f:cp=3:%s[bpBb%d];[bpBb%d]crop=%d:%d:%d:%d[bpC%d];[bpA%d][bpC%d]overlay=%d:%d",
+				k, k, k, r, r/2, gate, k, k, cw, ch, ox, oy, k, k, k, ox, oy)
 		} else { // círculo: blur full + máscara luma (geq só no gray, miniatura)
 			mw, mh, ow, oh := ghost_mask_dims(W, H)
 			M := fmt.tprintf("min(1\\,max(0\\,(%.4f-hypot((X/W-%.4f)*(W/H)\\,Y/H-%.4f))/0.03))", rad, cx, cy)
-			fmt.sbprintf(fb, "split[bpA%d][bpB%d];[bpB%d]boxblur=lr=%.1f:lp=3:cr=%.1f:cp=3,format=rgba,split[bpR%d][bpW%d];[bpW%d]scale=%d:%d:flags=fast_bilinear,format=gray,geq=lum='255*(%s)',scale=%d:%d:flags=bilinear,format=gray[bpM%d];[bpR%d][bpM%d]alphamerge[bpC%d];[bpA%d][bpC%d]overlay=0:0",
-				k, k, k, r, r/2, k, k, k, mw, mh, M, ow, oh, k, k, k, k, k, k)
+			fmt.sbprintf(fb, "split[bpA%d][bpB%d];[bpB%d]boxblur=lr=%.1f:lp=3:cr=%.1f:cp=3:%s,format=rgba,split[bpR%d][bpW%d];[bpW%d]scale=%d:%d:flags=fast_bilinear,format=gray,geq=lum='255*(%s)':%s,scale=%d:%d:flags=bilinear,format=gray[bpM%d];[bpR%d][bpM%d]alphamerge[bpC%d];[bpA%d][bpC%d]overlay=0:0",
+				k, k, k, r, r/2, gate, k, k, k, mw, mh, M, gate, ow, oh, k, k, k, k, k, k)
 		}
 	case FX_GRAIN:
 		s := 1.0 + amt*48
@@ -950,7 +957,7 @@ export_emit_track_fx :: proc(fb: ^strings.Builder, e: FxSeg, k, W, H: int) {
 		step := max(8, 256 / (2 + int(amt*10 + 0.5))) // 8..128
 		fmt.sbprintf(fb, "lutrgb=r='trunc(val/%d)*%d':g='trunc(val/%d)*%d':b='trunc(val/%d)*%d'", step, step, step, step, step, step)
 	case FX_INVERT:
-		fmt.sbprintf(fb, "negate")
+		fmt.sbprintf(fb, "negate=%s", gate)
 	case FX_WAVE:
 		amp := amt * 18
 		hz := e.speed <= 0 ? f32(2) : e.speed
@@ -959,8 +966,8 @@ export_emit_track_fx :: proc(fb: ^strings.Builder, e: FxSeg, k, W, H: int) {
 	case FX_HUE:
 		fmt.sbprintf(fb, "hue=h=%.1f", amt*360)
 	case FX_GLOW:
-		fmt.sbprintf(fb, "split[glA%d][glB%d];[glB%d]boxblur=%.1f:1[glBb%d];[glA%d][glBb%d]blend=all_mode=screen:all_opacity=%.2f",
-			k, k, k, 4.0+amt*10, k, k, k, 0.28+amt*0.55)
+		fmt.sbprintf(fb, "split[glA%d][glB%d];[glB%d]boxblur=%.1f:1:%s[glBb%d];[glA%d][glBb%d]blend=all_mode=screen:all_opacity=%.2f",
+			k, k, k, 4.0+amt*10, gate, k, k, k, 0.28+amt*0.55)
 	case FX_KALEIDO:
 		fmt.sbprintf(fb, "crop=iw/2:ih/2:iw/4:ih/4,split[ka%d][kb%d];[kb%d]hflip[kbh%d];[ka%d][kbh%d]hstack[ktop%d];[ktop%d]split[kt%d][kb2%d];[kb2%d]vflip[kbv%d];[kt%d][kbv%d]vstack,scale=%d:%d",
 			k, k, k, k, k, k, k, k, k, k, k, k, k, k, W, H)
@@ -976,6 +983,12 @@ export_emit_track_fx :: proc(fb: ^strings.Builder, e: FxSeg, k, W, H: int) {
 		fmt.sbprintf(fb, "copy")
 	case:
 		fmt.sbprintf(fb, "copy")
+	}
+	// Noise e vignette dependem dos quadros anteriores. Nos filtros compostos
+	// sem suporte a enable, limitamos apenas as etapas compatíveis.
+	switch e.kind {
+	case FX_DISTORT, FX_RGB, FX_BLUR, FX_SHARP, FX_POSTER, FX_HUE, FX_EDGE, FX_GLOW, FX_SCAN:
+		fmt.sbprintf(fb, ":%s", gate)
 	}
 }
 
@@ -1823,13 +1836,13 @@ export_build_args :: proc(out: string, gpu: bool, dry := false) -> (args: [dynam
 		}
 		// EFEITOS DE FAIXA ancorados NESTA trilha t: aplicam ao COMPOSTO até aqui (trilhas 0..t =
 		// "o que está embaixo" do efeito), ANTES de compor as trilhas acima. Via split+overlay+
-		// enable (roda sempre, só aparece em [start,end]). Distorção = remap/lenscorrection; RGB = rgbashift;
+		// enable (limita também a saída dos filtros sem enable). Distorção = remap/lenscorrection; RGB = rgbashift;
 		// os outros tipos = filtros baratos (scale/boxblur/noise/unsharp/vignette/lutrgb — sem geq RGB).
 		for k in 0 ..< nfx {
 			e := fxsegs[k]
 			if e.track != t do continue // só os efeitos desta trilha (as de cima aplicam depois)
 			if e.kind == FX_CHROMA do continue // chroma vai no segmento (precisa keyar só o clipe, não o fundo)
-			es := e.start; ee := e.start + e.dur
+			gate := export_fx_enable(e)
 			ob := fmt.tprintf("fxb%d", k); op := fmt.tprintf("fxp%d", k); ox := fmt.tprintf("fxx%d", k); oo := fmt.tprintf("fxo%d", k)
 			fmt.sbprintf(&fb, "[%s]split[%s][%s];", vlabel, ob, op)
 			if e.kind == FX_DISTORT && fx_xin[k] >= 0 {
@@ -1840,7 +1853,7 @@ export_build_args :: proc(out: string, gpu: bool, dry := false) -> (args: [dynam
 				export_emit_track_fx(&fb, e, k, W, H)
 				fmt.sbprintf(&fb, "[%s];", ox)
 			}
-			fmt.sbprintf(&fb, "[%s][%s]overlay=0:0:enable='between(t\\,%.3f\\,%.3f)':eof_action=pass[%s];", ob, ox, es, ee, oo)
+			fmt.sbprintf(&fb, "[%s][%s]overlay=0:0:%s:eof_action=pass[%s];", ob, ox, gate, oo)
 			vlabel = oo
 		}
 	}
