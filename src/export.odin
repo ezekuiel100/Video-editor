@@ -1064,7 +1064,7 @@ export_seg_needs_compose :: proc(i: int) -> bool {
 	sg := segs[i]
 	c := &clips[sg.src]
 	if c.is_text do return true
-	if cutout_valid(sg.cutout) do return true
+	if fx_any(sg) do return true
     if sg.motion_n > 0 || key_any(sg.anim) do return true
 	if abs(sg.px) > 0.001 || abs(sg.py) > 0.001 || abs(sg.rot) > 0.5 do return true
 	// escala != 100%: o caminho direto encaixa tudo no canvas inteiro (concat_fit W×H) e a
@@ -1075,7 +1075,6 @@ export_seg_needs_compose :: proc(i: int) -> bool {
 	if op < 0.999 do return true
 	if sg.vfin > 0.01 || sg.vfout > 0.01 do return true
 	if seg_trans(i) > 0.01 || trans_is_mask(sg.trans_mode) do return true
-	if bulge_active(sg) || color_active(sg) do return true
 	return false
 }
 

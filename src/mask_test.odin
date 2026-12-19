@@ -77,6 +77,17 @@ when #config(PREVIEW_GPU_TEST, false) {
 }
 
 @(test)
+mask_export_alone :: proc(t: ^testing.T) {
+    t_export_reset(); defer history_clear()
+    i := add_seg(0,0,0,4,0)
+    for kind in 1 ..= 2 {
+        segs[i].mask = {kind=kind,w=0.5,h=0.5}
+        _, graph := t_build(t)
+        testing.expectf(t, strings.contains(graph,"alpha(X,Y)*"), "standalone mask kind=%d missing from export", kind)
+    }
+}
+
+@(test)
 mask_export_graph :: proc(t: ^testing.T) {
     t_export_reset(); defer history_clear()
     i := add_seg(0,0,0,4,0)
