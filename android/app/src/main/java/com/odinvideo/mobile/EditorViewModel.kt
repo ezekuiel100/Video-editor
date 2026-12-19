@@ -11,7 +11,6 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -25,9 +24,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     var selectedId by mutableStateOf<String?>(null); private set
     var message by mutableStateOf<String?>(null); private set
     var importing by mutableStateOf(false); private set
-    var exporting by mutableStateOf(false); private set
-    var exportProgress by mutableStateOf<Int?>(null); private set
-    private var exportJob: Job? = null
+    val exporting get() = ExportService.running
+    val exportProgress get() = ExportService.progress
     private val history = ArrayDeque<Project>()
     val selected get() = clips.firstOrNull { it.id == selectedId }
     val busy get() = importing || exporting
@@ -200,20 +198,9 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
     fun export(height: Int) {
         if (busy || clips.isEmpty()) return
-        exporting = true
-        exportJob = viewModelScope.launch {
-            try {
-                VideoExporter(getApplication()).export(project, height) { exportProgress = it }
-                message = "Vídeo salvo na galeria, em Movies/EditorMobile."
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                message = "Exportação cancelada."
-                throw e
-            } catch (e: Exception) {
-                message = "Falha ao exportar: ${e.localizedMessage ?: "formato não suportado"}"
-            } finally { exporting = false; exportProgress = null }
-        }
+        ExportService.start(getApplication(), project, height)
     }
-    fun cancelExport() { exportJob?.cancel() }
+    fun cancelExport() = ExportService.cancel()
 }
 
 /** Shape as shown to the viewer, after the rotation stored by phone cameras. */

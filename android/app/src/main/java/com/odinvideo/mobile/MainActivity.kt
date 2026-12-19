@@ -4,7 +4,10 @@
 package com.odinvideo.mobile
 
 import android.os.Bundle
-import android.view.WindowManager
+import android.Manifest
+import android.os.Build
+import android.content.pm.PackageManager
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -86,6 +89,19 @@ private fun EditorScreen(model: EditorViewModel = viewModel()) {
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { model.importPhotos(it) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { model.importVideos(it) }
     val musicPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(model::importMusic) }
+    var pendingHeight by rememberSaveable { mutableIntStateOf(0) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (pendingHeight != 0) model.export(pendingHeight)
+        pendingHeight = 0
+    }
+    fun startExport(height: Int) {
+        exportDialog = false
+        if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED) {
+            pendingHeight = height
+            permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else model.export(height)
+    }
     val snackbar = remember { SnackbarHostState() }
     val clips = model.clips
     val project = model.project
@@ -106,17 +122,10 @@ private fun EditorScreen(model: EditorViewModel = viewModel()) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
                 player.pause()
-                // First version exports only while the editor is visible.
-                model.cancelExport()
             }
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer); player.removeListener(listener); player.release() }
-    }
-    DisposableEffect(model.exporting) {
-        val window = (context as? ComponentActivity)?.window
-        if (model.exporting) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
     LaunchedEffect(model.selectedId) { framingDraft = null }
     LaunchedEffect(player, project, previewOverride) {
@@ -137,6 +146,12 @@ private fun EditorScreen(model: EditorViewModel = viewModel()) {
             position = player.currentPosition.coerceAtLeast(0)
             if (player.isPlaying) currentProject.clipAt(position)?.let { model.select(it.id) }
             delay(100)
+        }
+    }
+    LaunchedEffect(ExportService.result) {
+        ExportService.result?.let {
+            snackbar.showSnackbar(it)
+            ExportService.dismissResult()
         }
     }
     LaunchedEffect(model.message, playerError) {
@@ -297,15 +312,15 @@ private fun EditorScreen(model: EditorViewModel = viewModel()) {
         title = { Text("Exportar vídeo") },
         text = { Text("MP4 ${model.format.label.lowercase()} (${model.format.ratioLabel}) com vídeo H.264: " +
             "${model.format.size(1080).let { "${it.first}×${it.second}" }} ou ${model.format.size(720).let { "${it.first}×${it.second}" }}. " +
-            "O resultado será salvo na galeria. Mantenha o editor aberto durante a exportação.") },
-        confirmButton = { TextButton(onClick = { exportDialog = false; model.export(1080) }) { Text("1080p") } },
-        dismissButton = { TextButton(onClick = { exportDialog = false; model.export(720) }) { Text("720p") } })
+            "O resultado será salvo na galeria. Você pode sair do editor. Ative as notificações para acompanhar o progresso.") },
+        confirmButton = { TextButton(onClick = { startExport(1080) }) { Text("1080p") } },
+        dismissButton = { TextButton(onClick = { startExport(720) }) { Text("720p") } })
     if (model.exporting) AlertDialog(onDismissRequest = {}, title = { Text("Exportando…") },
         text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             model.exportProgress?.let { LinearProgressIndicator(progress = { it / 100f }, modifier = Modifier.fillMaxWidth()) }
                 ?: LinearProgressIndicator(Modifier.fillMaxWidth())
             Text(model.exportProgress?.let { "$it%" } ?: "Preparando vídeo…")
-            Text("Mantenha o editor aberto.")
+            Text("Você pode usar outros apps enquanto o vídeo é salvo.")
         } }, confirmButton = { TextButton(onClick = { model.cancelExport() }) { Text("Cancelar") } })
 }
 

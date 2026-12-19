@@ -1,6 +1,6 @@
 # Editor Mobile — Android
 
-Versão 0.6 do editor em Kotlin, Jetpack Compose e Media3, independente do aplicativo Windows em Odin. Android 10 ou superior (API 29).
+Versão 0.7 do editor em Kotlin, Jetpack Compose e Media3, independente do aplicativo Windows em Odin. Android 10 ou superior (API 29).
 
 ## Recursos desta etapa
 
@@ -19,7 +19,7 @@ Versão 0.6 do editor em Kotlin, Jetpack Compose e Media3, independente do aplic
 - Formato do projeto: vertical 9:16, quadrado 1:1 ou horizontal 16:9. Um projeto novo adota o formato do primeiro vídeo importado.
 - Enquadramento por clipe: **Ajustar** (vídeo inteiro, com faixas pretas) ou **Preencher** (ocupa o quadro e corta as sobras), com zoom até 3x e posição horizontal/vertical. Ajuste arrastando ou usando pinça sobre a prévia, ou pelos controles deslizantes.
 - Exportar a sequência em MP4 (H.264/AAC), em 720p ou 1080p (lado menor: 1080p vertical = 1080×1920, quadrado = 1080×1080), para `Movies/EditorMobile` na galeria.
-- Progresso e cancelamento da exportação. Arquivos incompletos são removidos.
+- Exportação em segundo plano com progresso e cancelamento pelo editor ou pela notificação. O cancelamento remove o arquivo temporário.
 
 O aplicativo não solicita acesso amplo ao armazenamento nem usa servidor. Ele mantém permissão de leitura somente para os vídeos escolhidos. Os originais são preservados. Mover ou excluir um arquivo de origem pode impedir a reprodução e exportação do projeto.
 
@@ -49,7 +49,7 @@ APK de desenvolvimento: `app/build/outputs/apk/debug/app-debug.apk`. O primeiro 
 2. Toque em um clipe para selecioná-lo; use **Antes/Depois** para ordenar.
 3. Em **Aparar**, ajuste as duas bordas. Para **Dividir**, posicione o cursor dentro do clipe e pause.
 4. Escolha o formato acima da prévia. Para ajustar um clipe, toque em **Enquadrar**, posicione e toque em **Aplicar** (ou **Aplicar a todos**).
-5. Use **Exportar** e escolha a resolução. Mantenha o editor aberto até terminar.
+5. Use **Exportar** e escolha a resolução. No Android 13 ou superior, permita notificações para acompanhar o progresso e cancelar pela barra de notificações. Se recusar, a exportação continua e você pode acompanhar pelo editor.
 
 Na barra de ferramentas do clipe, deslize horizontalmente para encontrar **Texto** e **Volume**. O texto aparece durante todo o clipe; dividir um clipe preserva o texto e o volume nas duas partes. Para usar textos em trechos diferentes, divida o clipe e edite cada parte. O texto branco usa fundo escuro e quebra automática em até quatro linhas.
 
@@ -59,12 +59,13 @@ Na seção **MÚSICA**, abaixo das ferramentas, use **+ Música** para importar 
 
 Esta etapa trabalha com uma sequência de vídeos e fotos, texto e uma faixa de música. Efeitos avançados, enquadramento animado e recursos de IA ainda não foram implementados. Os projetos Android não abrem arquivos `.ovp` do desktop. A música ainda não tem corte nem deslocamento; o texto usa estilo e tamanho fixos, proporcionais à imagem. Fotos são estáticas, incluindo arquivos animados, e usam 30 quadros por segundo na exportação.
 
-A exportação acontece somente com o editor visível e é cancelada quando ele vai para segundo plano. O formato e o desempenho dependem dos decodificadores/codificadores do aparelho; mídias incompatíveis mostram erro. A resolução solicitada pode ser adaptada pelo Media3 ao que o codificador suporta. O enquadramento é fixo durante o clipe; para mudá-lo no meio, divida o clipe. Projetos da versão 0.2 abrem em 16:9 com enquadramento **Ajustar**.
+Você pode minimizar o editor ou bloquear a tela durante a exportação. Forçar a parada do aplicativo, reiniciar o aparelho ou atingir o limite de execução do sistema interrompe o trabalho. Nesse caso, inicie outra exportação. O formato e o desempenho dependem dos decodificadores/codificadores do aparelho; mídias incompatíveis mostram erro. A resolução solicitada pode ser adaptada pelo Media3 ao que o codificador suporta. O enquadramento é fixo durante o clipe; para mudá-lo no meio, divida o clipe. Projetos da versão 0.2 abrem em 16:9 com enquadramento **Ajustar**.
 
 ## Organização
 
 - `Clip.kt`: decisões de corte e divisão, com testes de limites e offsets.
-- `EditorViewModel.kt`: operações do editor, importação, histórico e estado da exportação.
+- `EditorViewModel.kt`: operações do editor, importação, histórico e controles de exportação.
+- `ExportService.kt` mantém a exportação ativa em segundo plano e atualiza a notificação.
 - `ProjectStore.kt`: persistência atômica do projeto.
 - `VideoExporter.kt`: composição Media3 e publicação na galeria.
 - `ProjectComposition.kt`: efeitos, mixagem e texto compartilhados por prévia e exportação.
