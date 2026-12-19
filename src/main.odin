@@ -524,6 +524,7 @@ main :: proc() {
 	dup_buf = make([]u8, STREAM_FBYTES_MAX)
 	dup_rd_buf = make([]u8, STREAM_FBYTES_MAX)
 	scrub_run = true
+	_ = lav_init() // inicializa as DLLs antes de compartilhar as funções entre workers
 	scrub_thr = thread.create_and_start(scrub_worker)
 
 	wsc_prev := false
@@ -566,7 +567,7 @@ main :: proc() {
 			if vs := view_seg(); vs >= 0 {
 				c := seg_src(vs); lt := seg_local(vs, st.playhead)
 				dbg("STATE", "ph=%.1fs clip='%s' live=%v hw=%v no_hw=%v vfps=%.0f(need~30) present=%.0fms atraso=%.2fs miniatura_flashes=%d work=%.0fms",
-					st.playhead, c.name, c.live_on, c.live_hw, c.no_hw, vfps, ft_ms, lt - c.tex_t, thumbf, work_ms)
+					st.playhead, c.name, c.live_on || c.player != nil, c.live_hw && c.live_on, c.no_hw, vfps, ft_ms, lt - c.tex_t, thumbf, work_ms)
 			}
 			// ÁUDIO do master: por que sai (ou não sai) som. "fica mudo" é um ESTADO
 			// contínuo, não um evento — e o bloco do master só roda DENTRO de

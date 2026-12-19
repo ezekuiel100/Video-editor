@@ -11,7 +11,7 @@ package main
 // abaixo, conferidos nos headers de avformat 63 / avcodec 63 / avutil 61.
 // Trocar a versão das DLLs = reconferir estes offsets.
 //
-// Só a thread do worker de scrub mexe aqui (sem lock).
+// A tabela de funções é inicializada antes dos workers. Só o scrub usa lav_decs.
 
 import "base:intrinsics"
 import "base:runtime"
@@ -47,6 +47,7 @@ Lav :: struct {
 	av_seek_frame:                proc "c" (s: rawptr, idx: i32, ts: i64, flags: i32) -> i32,
 	av_read_frame:                proc "c" (s: rawptr, pkt: rawptr) -> i32,
 	avformat_close_input:         proc "c" (ps: ^rawptr),
+	avcodec_find_decoder_by_name: proc "c" (name: cstring) -> rawptr,
 	avcodec_alloc_context3:       proc "c" (codec: rawptr) -> rawptr,
 	avcodec_parameters_to_context:proc "c" (ctx: rawptr, par: rawptr) -> i32,
 	avcodec_open2:                proc "c" (ctx: rawptr, codec: rawptr, opts: ^rawptr) -> i32,
@@ -79,7 +80,7 @@ LavDec :: struct {
 	vidx:     i32,
 	start:    i64,    // start_time do container (AV_TIME_BASE) — base do -ss
 	used:     time.Tick,
-	frame:    rawptr, // último quadro próprio: não compartilha lav_src entre clipes
+	frame, src, dst, pkt, sws: rawptr, // recursos exclusivos deste decoder
 	time_base: f64,
 	frame_t, request_t: f64, // segundos relativos ao start_time do container
 	has_frame, draining, pending: bool,
@@ -87,11 +88,6 @@ LavDec :: struct {
 
 LAV_MAXDEC :: 4 // arquivos abertos ao mesmo tempo (arrasto cruzando clipes diferentes)
 lav_decs:   [LAV_MAXDEC]LavDec
-lav_pkt:    rawptr
-lav_src:    rawptr // AVFrame decodificado
-lav_dst:    rawptr // AVFrame "casca" apontando p/ o buffer do scrub
-lav_sws:    rawptr
-
 lav_init :: proc() -> bool {
 	if lav_state != 0 do return lav_state > 0
 	lav_state = -1
@@ -113,12 +109,6 @@ lav_init :: proc() -> bool {
 		(^rawptr)(uintptr(&lav) + ti.offsets[fi])^ = addr
 	}
 	lav.av_log_set_level(-8) // AV_LOG_QUIET: nada de spam no console
-	lav_pkt = lav.av_packet_alloc()
-	lav_src = lav.av_frame_alloc()
-	lav_dst = lav.av_frame_alloc()
-	lav_sws = lav.sws_alloc_context()
-	if lav_pkt == nil || lav_src == nil || lav_dst == nil || lav_sws == nil do return false
-	lav.av_opt_set(lav_sws, "sws_flags", "fast_bilinear", 0) // arrasto: o "quase lá" basta
 	lav_state = 1
 	dbg("LAV", "libav carregada: scrub com decoder persistente")
 	return true
@@ -128,6 +118,10 @@ lav_init :: proc() -> bool {
 @(private="file") wr :: proc(p: rawptr, off: int, v: $T) { (^T)(uintptr(p) + uintptr(off))^ = v }
 
 lav_close :: proc(d: ^LavDec) {
+	if d.pkt != nil do lav.av_packet_free(&d.pkt)
+	if d.src != nil do lav.av_frame_free(&d.src)
+	if d.dst != nil do lav.av_frame_free(&d.dst)
+	if d.sws != nil do lav.sws_free_context(&d.sws)
 	if d.frame != nil do lav.av_frame_free(&d.frame)
 	if d.dec != nil do lav.avcodec_free_context(&d.dec)
 	if d.fmt != nil do lav.avformat_close_input(&d.fmt)
@@ -151,7 +145,13 @@ lav_open :: proc(c: ^Clip, ci: int) -> ^LavDec {
 	}
 	if v.fmt != nil do lav_close(v)
 	// heap, não temp: o worker é uma thread de vida longa (temp allocator nunca é liberado nela)
-	path := strings.clone_to_cstring(c.path)
+	return lav_open_into(c, ci, v)
+}
+
+// O cache de arrasto pertence apenas ao worker de scrub. Playback usa outro LavDec.
+lav_open_into :: proc(c: ^Clip, ci: int, v: ^LavDec, hw := "") -> ^LavDec {
+	source := c.preview_path != "" ? c.preview_path : c.path
+	path := strings.clone_to_cstring(source)
 	defer delete(path)
 	fmtc: rawptr
 	if lav.avformat_open_input(&fmtc, path, nil, nil) < 0 do return nil
@@ -161,13 +161,29 @@ lav_open :: proc(c: ^Clip, ci: int) -> ^LavDec {
 	idx := lav.av_find_best_stream(fmtc, AVMEDIA_VIDEO, -1, -1, &codec, 0)
 	if idx < 0 || codec == nil || u32(idx) >= rd(fmtc, FMT_NB_STREAMS, u32) { lav_close(v); return nil }
 	st := rd(fmtc, FMT_STREAMS, [^]rawptr)[idx]
+	if hw != "" {
+		name := strings.clone_to_cstring(hw)
+		defer delete(name)
+		codec = lav.avcodec_find_decoder_by_name(name)
+		if codec == nil { lav_close(v); return nil }
+	}
 	v.dec = lav.avcodec_alloc_context3(codec)
 	if v.dec == nil || lav.avcodec_parameters_to_context(v.dec, rd(st, ST_CODECPAR, rawptr)) < 0 { lav_close(v); return nil }
 	// Decodifica também P/B frames; slice threads evitam latência extra de frame-threading.
 	lav.av_opt_set(v.dec, "threads", "auto", 0)
 	lav.av_opt_set(v.dec, "thread_type", "slice", 0)
+	if hw != "" && c.vw*9 == c.vh*16 {
+		size: cstring = cdw(c) == 1280 ? "1280x720" : "640x360"
+		lav.av_opt_set(v.dec, "resize", size, 1)
+	}
 	if lav.avcodec_open2(v.dec, codec, nil) < 0 { lav_close(v); return nil }
 	v.frame = lav.av_frame_alloc()
+	v.pkt = lav.av_packet_alloc()
+	v.src = lav.av_frame_alloc()
+	v.dst = lav.av_frame_alloc()
+	v.sws = lav.sws_alloc_context()
+	if v.pkt == nil || v.src == nil || v.dst == nil || v.sws == nil { lav_close(v); return nil }
+	lav.av_opt_set(v.sws, "sws_flags", "fast_bilinear", 0)
 	num, den := rd(st, ST_TIME_BASE, i32), rd(st, ST_TIME_BASE + 4, i32)
 	if v.frame == nil || num <= 0 || den <= 0 { lav_close(v); return nil }
 	v.time_base = f64(num) / f64(den)
@@ -191,6 +207,7 @@ LAV_KF_EPS :: f64(0.002)
 // depois dele e antes do alvo, seguir decodificando nunca é pior que o seek, que voltaria
 // para o mesmo keyframe — vale para GOP longo, onde o alvo fica a segundos do quadro.
 lav_needs_seek :: proc(d: ^LavDec, target: f64, kf_t := f64(-1)) -> bool {
+	if d.draining && d.has_frame && target >= d.request_t do return false
 	if d.pending && target >= d.request_t && target - d.request_t <= LAV_FORWARD_S do return false
 	if d.has_frame && kf_t >= 0 && target >= d.frame_t && d.frame_t + LAV_KF_EPS >= kf_t do return false
 	return !d.has_frame || target < d.request_t || target - d.frame_t > LAV_FORWARD_S
@@ -231,7 +248,11 @@ lav_decode_frame :: proc(c: ^Clip, ci: int, t: f32, buf: []u8, retry: ^bool = ni
 	if !lav_init() do return false
 	d := lav_open(c, ci)
 	if d == nil do return false
-	target := f64(max(t, 0))
+	return lav_decode_into(c, d, f64(max(t, 0)), buf, retry, kf_t, keyframe, budget_ms, partial)
+}
+
+lav_decode_into :: proc(c: ^Clip, d: ^LavDec, target: f64, buf: []u8, retry: ^bool = nil,
+	kf_t := f64(-1), keyframe := false, budget_ms := LAV_BUDGET_MS, partial: ^bool = nil) -> bool {
 	if keyframe {
 		held := d.has_frame && kf_t >= 0 && d.frame_t + LAV_KF_EPS >= kf_t && d.frame_t <= target + LAV_KF_EPS
 		if !held && !lav_seek_first(c, d, target) {
@@ -253,7 +274,7 @@ lav_decode_frame :: proc(c: ^Clip, ci: int, t: f32, buf: []u8, retry: ^bool = ni
 	}
 	d.request_t = target; d.pending = true
 	began := time.tick_now()
-	defer lav.av_frame_unref(lav_src)
+	defer lav.av_frame_unref(d.src)
 	for n := 0; !d.has_frame || d.frame_t + 0.000001 < target; n += 1 {
 		if intrinsics.atomic_load(&app_closing) || intrinsics.atomic_load(&c.stop) {
 			if retry != nil do retry^ = true
@@ -268,15 +289,15 @@ lav_decode_frame :: proc(c: ^Clip, ci: int, t: f32, buf: []u8, retry: ^bool = ni
 			if retry != nil do retry^ = true
 			return false
 		}
-		r := lav.avcodec_receive_frame(d.dec, lav_src)
+		r := lav.avcodec_receive_frame(d.dec, d.src)
 		if r >= 0 {
-			pts := rd(lav_src, FR_BEST_TS, i64)
-			if pts == AV_NOPTS do pts = rd(lav_src, FR_PTS, i64)
+			pts := rd(d.src, FR_BEST_TS, i64)
+			if pts == AV_NOPTS do pts = rd(d.src, FR_PTS, i64)
 			if pts == AV_NOPTS do return false // sem timestamp confiável: fallback
 			ft := f64(pts) * d.time_base - f64(d.start) / 1e6
 			if d.has_frame && ft < d.frame_t do return false
 			lav.av_frame_unref(d.frame)
-			lav.av_frame_move_ref(d.frame, lav_src)
+			lav.av_frame_move_ref(d.frame, d.src)
 			d.frame_t = ft; d.has_frame = true
 			continue
 		}
@@ -285,7 +306,7 @@ lav_decode_frame :: proc(c: ^Clip, ci: int, t: f32, buf: []u8, retry: ^bool = ni
 			break // alvo após o último PTS: mantém último quadro, inclusive B-frames drenados
 		}
 		if r != AVERROR_EAGAIN || d.draining do return false
-		r = lav.av_read_frame(d.fmt, lav_pkt)
+		r = lav.av_read_frame(d.fmt, d.pkt)
 		if r < 0 {
 			if r != AVERROR_EOF do return false
 			if lav.avcodec_send_packet(d.dec, nil) < 0 do return false
@@ -293,8 +314,8 @@ lav_decode_frame :: proc(c: ^Clip, ci: int, t: f32, buf: []u8, retry: ^bool = ni
 			continue
 		}
 		sent: i32
-		if rd(lav_pkt, PKT_STREAM_IDX, i32) == d.vidx do sent = lav.avcodec_send_packet(d.dec, lav_pkt)
-		lav.av_packet_unref(lav_pkt)
+		if rd(d.pkt, PKT_STREAM_IDX, i32) == d.vidx do sent = lav.avcodec_send_packet(d.dec, d.pkt)
+		lav.av_packet_unref(d.pkt)
 		// Após receive=EAGAIN, send deve aceitar o pacote. Nunca ignora erro de envio.
 		if sent < 0 do return false
 	}
@@ -304,7 +325,6 @@ lav_decode_frame :: proc(c: ^Clip, ci: int, t: f32, buf: []u8, retry: ^bool = ni
 
 // Seek para o keyframe ≤ alvo e decodifica só o 1º quadro que sair. Deixa o decoder
 // posicionado: request_t = frame_t, então o refino exato continua daqui sem novo seek.
-@(private="file")
 lav_seek_first :: proc(c: ^Clip, d: ^LavDec, target: f64) -> bool {
 	ts := i64(target * 1e6) + d.start
 	if lav.av_seek_frame(d.fmt, -1, ts, AVSEEK_BACKWARD) < 0 {
@@ -313,21 +333,21 @@ lav_seek_first :: proc(c: ^Clip, d: ^LavDec, target: f64) -> bool {
 	lav.avcodec_flush_buffers(d.dec)
 	lav.av_frame_unref(d.frame)
 	d.has_frame = false; d.draining = false; d.pending = false
-	defer lav.av_frame_unref(lav_src)
+	defer lav.av_frame_unref(d.src)
 	for n := 0; n < 2000; n += 1 {
 		if intrinsics.atomic_load(&app_closing) || intrinsics.atomic_load(&c.stop) do return false
-		r := lav.avcodec_receive_frame(d.dec, lav_src)
+		r := lav.avcodec_receive_frame(d.dec, d.src)
 		if r >= 0 {
-			pts := rd(lav_src, FR_BEST_TS, i64)
-			if pts == AV_NOPTS do pts = rd(lav_src, FR_PTS, i64)
+			pts := rd(d.src, FR_BEST_TS, i64)
+			if pts == AV_NOPTS do pts = rd(d.src, FR_PTS, i64)
 			if pts == AV_NOPTS do return false
-			lav.av_frame_move_ref(d.frame, lav_src)
+			lav.av_frame_move_ref(d.frame, d.src)
 			d.frame_t = f64(pts) * d.time_base - f64(d.start) / 1e6
 			d.request_t = d.frame_t; d.has_frame = true
 			return true
 		}
 		if r == AVERROR_EOF || r != AVERROR_EAGAIN || d.draining do return false
-		r = lav.av_read_frame(d.fmt, lav_pkt)
+		r = lav.av_read_frame(d.fmt, d.pkt)
 		if r < 0 {
 			if r != AVERROR_EOF do return false
 			if lav.avcodec_send_packet(d.dec, nil) < 0 do return false
@@ -335,15 +355,14 @@ lav_seek_first :: proc(c: ^Clip, d: ^LavDec, target: f64) -> bool {
 			continue
 		}
 		sent: i32
-		if rd(lav_pkt, PKT_STREAM_IDX, i32) == d.vidx do sent = lav.avcodec_send_packet(d.dec, lav_pkt)
-		lav.av_packet_unref(lav_pkt)
+		if rd(d.pkt, PKT_STREAM_IDX, i32) == d.vidx do sent = lav.avcodec_send_packet(d.dec, d.pkt)
+		lav.av_packet_unref(d.pkt)
 		if sent < 0 do return false
 	}
 	return false
 }
 
 // quadro retido (d.frame) -> RGB24 no buffer do scrub, com barras pretas se preciso
-@(private="file")
 lav_convert :: proc(c: ^Clip, d: ^LavDec, buf: []u8) -> bool {
 	src := d.frame
 	fw, fh := rd(src, FR_WIDTH, i32), rd(src, FR_WIDTH + 4, i32)
@@ -368,13 +387,13 @@ lav_convert :: proc(c: ^Clip, d: ^LavDec, buf: []u8) -> bool {
 	y0 := int(r.y + 0.5) + (int(ich) - ch) / 2
 	x0 = clamp(x0, 0, dw - cw); y0 = clamp(y0, 0, dh - ch)
 	if cw != dw || ch != dh do for &b in buf[:sf] do b = 0 // barras pretas
-	lav.av_frame_unref(lav_dst)
-	wr(lav_dst, 0, rawptr(&buf[(y0 * dw + x0) * 3])) // data[0] dentro do buffer, no canto do conteúdo
-	wr(lav_dst, FR_LINESIZE, i32(dw * 3))
-	wr(lav_dst, FR_WIDTH, i32(cw))
-	wr(lav_dst, FR_WIDTH + 4, i32(ch))
-	wr(lav_dst, FR_WIDTH + 12, AV_PIX_RGB24)
-	ok := lav.sws_scale_frame(lav_sws, lav_dst, src) >= 0
-	wr(lav_dst, 0, rawptr(nil)) // a casca não é dona do buffer
+	lav.av_frame_unref(d.dst)
+	wr(d.dst, 0, rawptr(&buf[(y0 * dw + x0) * 3])) // data[0] dentro do buffer, no canto do conteúdo
+	wr(d.dst, FR_LINESIZE, i32(dw * 3))
+	wr(d.dst, FR_WIDTH, i32(cw))
+	wr(d.dst, FR_WIDTH + 4, i32(ch))
+	wr(d.dst, FR_WIDTH + 12, AV_PIX_RGB24)
+	ok := lav.sws_scale_frame(d.sws, d.dst, src) >= 0
+	wr(d.dst, 0, rawptr(nil)) // a casca não é dona do buffer
 	return ok
 }

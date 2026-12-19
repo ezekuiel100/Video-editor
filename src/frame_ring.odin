@@ -48,11 +48,13 @@ frame_ring_fill :: proc(q: ^Frame_Ring) {
 }
 
 // ~11 MiB por fluxo em 720p, até 12 quadros nas resoluções menores.
+frame_ring_capacity :: proc(size: int) -> int { return clamp((12 * 1024 * 1024) / size, 4, 12) }
+
 frame_ring_start :: proc(r: ^os.File, size: int) -> ^Frame_Ring {
 	q := new(Frame_Ring)
 	q.reader = r
 	q.size = size
-	q.slots = clamp((12 * 1024 * 1024) / size, 4, 12)
+	q.slots = frame_ring_capacity(size)
 	q.data = make([]u8, size * q.slots)
 	q.worker = thread.create_and_start_with_poly_data(q, frame_ring_fill)
 	return q

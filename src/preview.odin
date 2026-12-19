@@ -708,7 +708,7 @@ update_src_preview :: proc(dt: f32) {
 			c.has_audio ? audio_clock_ok(c, src_t) : false,
 			c.has_audio ? rl.IsMusicStreamPlaying(c.music) : false,
 			c.chunk_busy, intrinsics.atomic_load(&c.chunk_done), intrinsics.atomic_load(&c.chunk_ok),
-			f64(c.chunk_base), src_t >= c.chunk_base && src_t < c.chunk_base + CHUNK_SECS - 0.5,
+			f64(c.chunk_base), src_t >= c.chunk_base && src_t < c.chunk_base + chunk_cov_of(c) - 0.5,
 			intrinsics.atomic_load(&c.parts_done), f64(c.music_base),
 			f64(src_t - c.tex_t))
 	}

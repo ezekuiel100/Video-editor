@@ -813,7 +813,7 @@ prof_hud :: proc() {
 		rsp := intrinsics.atomic_load(&c.rsp_busy)
 		rt := rsp ? rl.GetTime() - c.rsp_t0 : 0
 		txt(rl.TextFormat("live:%s%s  rsp:%s  no_hw:%s  eof=%.0f",
-			c.live_on ? cstring("S") : cstring("N"), c.live_on ? (c.live_hw ? cstring("(hw)") : cstring("(sw)")) : cstring(""),
+			c.player != nil ? (c.preview_path != "" ? cstring("proxy") : cstring("libav")) : c.live_on ? cstring("S") : cstring("N"), c.live_on ? (c.live_hw ? cstring("(hw)") : cstring("(sw)")) : cstring(""),
 			rsp ? rl.TextFormat("%.1fs", rt) : cstring("nao"),
 			c.no_hw ? cstring("SIM") : cstring("nao"), c.eof_at), x, y, FS_SM,
 			(rsp && rt > 2) ? rl.Color{ 250, 170, 90, 255 } : gray); y += 16

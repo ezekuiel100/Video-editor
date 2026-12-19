@@ -84,7 +84,8 @@ READ_BUDGET  :: 6
 READ_MS_MAX  :: f64(10)
 g_read_budget: int // restante neste frame; reset no topo do update (só main thread)
 HEAD_SECS     :: f32(60) // áudio em 2 estágios: head de N segundos toca já, resto vem depois
-CHUNK_SECS    :: f32(300) // áudio sob demanda: seek além do coberto extrai um trecho deste tamanho ali (~1-2s; ~58MB)
+CHUNK_SECS    :: f32(300) // pré-busca em segundo plano
+SEEK_AUDIO_SECS :: f32(30) // atende o clique antes de extrair a janela longa
 // o áudio "completo" é extraído em PARTES deste tamanho (~317MB de WAV cada):
 // um WAV monolítico de um vídeo de ~5h passa de 2GB, e o seek do raylib/dr_wav
 // estoura o fseek de 32 bits além desse byte — lia a posição ERRADA (som bugado).
@@ -301,6 +302,8 @@ Clip :: struct {
 	chunk_slot: int,  // slot do pedido ATUAL (worker escreve aud_ck[chunk_slot])
 	music_slot: int,  // slot do chunk aberto em c.music (-1 = head/parte) — o dr_wav
 	                  // segura o arquivo mesmo pausado; regravar esse slot vira ruído
+	chunk_secs: f32, // duração do pedido em andamento ou pronto
+	chunk_cancel: bool, // atômico: pedido superado por salto fora da janela
 	chunk_req:  f32,  // base (s, na fonte) pedida ao worker
 	chunk_base: f32,  // base coberta pelo chunk PRONTO (worker escreve antes do done)
 	chunk_done: bool, // atômico: extração do chunk terminou
@@ -354,6 +357,9 @@ Clip :: struct {
 	thr:     ^thread.Thread,
 	// --- modo streaming (clipes longos): decode de vídeo ao vivo ---
 	fbuf:      []u8, // um frame
+	preview_path: string, // proxy opcional exclusivo da prévia, imutável após probed
+	player: ^LavPlayer,
+	player_bad: bool,
 	live_ring: ^Frame_Ring,
 	live_ps:   os.Process,
 	live_r:    ^os.File,
@@ -1205,6 +1211,8 @@ image_decode :: proc(c: ^Clip) -> bool {
 // Extraído porque há DUAS entradas para o streaming — a decisão normal (clipe longo ou
 // orçamento de RAM cheio) e o fallback de quando o make() do cache falha.
 import_stream_setup :: proc(c: ^Clip) {
+	c.preview_path = preview_cache_find(c)
+	if c.preview_path != "" do dbg("PROXY", "clip='%s' prévia local 720p", c.name)
 	c.dw = stream_dw(); c.dh = stream_dh() // qualidade atual (Alta/Baixa); dims de decode do clipe
 	c.fbuf = make([]u8, STREAM_FBYTES_MAX) // max (720p): trocar de qualidade não realoca
 	stream_seek(c, 0) // lê o 1º frame para fbuf (sem GL)
@@ -1667,6 +1675,7 @@ scrub_worker :: proc() {
 				c := &clips[ci]
 				// Libav usa o alvo real; só o fallback rápido continua colapsando por keyframe.
 				k := kf_lookup(c, st0)
+				if c.preview_path != "" do k = -1 // o índice do original não vale no proxy
 				dt := k >= 0 ? c.kf[k] + 0.001 : st0 // +1ms: arredondamento não cai no keyframe anterior
 				kf_t := k >= 0 ? f64(c.kf[k]) : -1
 				if st0 != scrub_prev_t || ci != scrub_prev_c { scrub_prev_t = st0; scrub_prev_c = ci; scrub_moved = time.tick_now() }
@@ -2152,6 +2161,7 @@ dup_poll :: proc() {
 
 // ----- streaming (clipes longos): decode de vídeo ao vivo, seek por respawn -----
 stream_stop :: proc(c: ^Clip) {
+	lav_player_close(c)
 	if c.live_on {
 		_ = os.process_kill(c.live_ps)
 		_, _ = os.process_wait(c.live_ps)
@@ -2244,6 +2254,7 @@ adopt_respawns :: proc() {
 		c := &clips[i]
 		if c.closed do continue
 		if !c.streaming do continue
+		if c.player != nil && time.tick_since(c.player.used) > 5*time.Second do lav_player_close(c)
 		if !intrinsics.atomic_load(&c.rsp_busy) do continue
 		// WATCHDOG: respawn PRESO — o worker está bloqueado no read de um ffmpeg que
 		// não produz (ex.: NVDEC pendurado esperando sessão livre, com vários clipes).
@@ -2395,7 +2406,7 @@ prefetch_next_cut :: proc() {
 		if nx < 0 || nx == next_contiguous_seg(i) || segs[nx].aonly || seg_is_dup(nx) do continue
 		c := seg_src(nx)
 		if c.is_text || !c.streaming do continue // clipe em cache: o frame já está na RAM
-		pre_request(c, seg_local(nx, end), seg_speed(nx))
+		if c.preview_path == "" || c.player_bad || lav_state <= 0 do pre_request(c, seg_local(nx, end), seg_speed(nx))
 	}
 	a := audio_seg_at(ph)
 	if a < 0 || seg_speed(a) != 1 do return
@@ -2604,6 +2615,31 @@ clip_frame :: proc(c: ^Clip, local: f32) {
 		if c.live_on { upload_tex(c, rawptr(raw_data(c.fbuf))); c.tex_t = live_now(c) } // 1º frame do novo decoder
 		// se o alvo andou muito durante o respawn, o check de janela abaixo re-pede
 	}
+	// Prioriza a reserva pronta no corte. Nos saltos interativos mantém o
+	// arquivo aberto entre pedidos, inclusive ao inverter a direção.
+	if lav_state > 0 && !c.player_bad {
+		fps := live_want_fps(clip_view_speed(c))
+		far := l < live_now(c) - 0.2 || l > live_now(c) + 0.25
+		if !c.live_on || far {
+			if (c.player == nil || far) && pre_adopt(c, l) do return
+			if c.live_on do stream_stop(c)
+			if c.player == nil do c.player = lav_player_start(c, l, fps)
+			stamp, ready, failed := lav_player_take(c.player, l, fps, c.tex_ok ? c.tex_t : -1, c.fbuf)
+			if !failed {
+				if ready {
+					upload_tex(c, rawptr(raw_data(c.fbuf)))
+					c.tex_t = stamp
+					c.live_base = stamp
+					c.live_frame = 0
+					dbg_vframes += 1
+				}
+				return
+			}
+			lav_player_close(c)
+			c.player_bad = true
+			dbg("LAV", "clip='%s' playback via ffmpeg", c.name)
+		}
+	}
 	if !c.live_on {
 		// o stream já provou acabar antes de `l`: respawnar de novo só spawnaria
 		// ffmpeg em loop (~3x/s) até o playhead passar — congela no último frame
@@ -2686,6 +2722,7 @@ clip_close :: proc(c: ^Clip) {
 	os.remove(c.aud_ck[0])
 	os.remove(c.aud_ck[1])
 	os.remove(part_path(c, 0)) // FLAC completo
+	delete(c.preview_path); c.preview_path = ""
 	delete(c.path)
 	delete(c.name)
 	delete(c.name_el)
@@ -2699,6 +2736,7 @@ clip_close :: proc(c: ^Clip) {
 	// torna o slot INERTE: os loops por clipe checam esses flags/ponteiros. Sem isto,
 	// um tombstone (removido do bin) ainda seria "streaming/has_audio" com slices já
 	// liberados -> use-after-free. (No shutdown é inofensivo: o app está saindo.)
+	c.player_bad = false
 	c.has_audio = false; c.streaming = false; c.tex_ok = false; c.live_on = false; c.chunk_busy = false
 	intrinsics.atomic_store(&c.probed, false)
 	// wave_rms JUNTO com wave: as guardas de wave_peak/wave_rms_at são por LEN, então um

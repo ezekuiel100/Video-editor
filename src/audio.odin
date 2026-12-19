@@ -41,9 +41,9 @@ audio_extract_start :: proc(c: ^Clip, out: string, head: bool) -> (os.Process, b
 }
 
 // aguarda a extração terminar; polling de `stop` p/ abortar se o app fechar.
-audio_extract_wait :: proc(c: ^Clip, ap: os.Process) -> bool {
+audio_extract_wait :: proc(c: ^Clip, ap: os.Process, cancel: ^bool = nil) -> bool {
 	for {
-		if intrinsics.atomic_load(&c.stop) { // app fechando: mata e sai
+		if intrinsics.atomic_load(&c.stop) || (cancel != nil && intrinsics.atomic_load(cancel)) {
 			_ = os.process_kill(ap)
 			_, _ = os.process_wait(ap)
 			return false
@@ -120,21 +120,21 @@ try_part_open :: proc(c: ^Clip, local: f32) -> bool {
 }
 
 // ----- áudio sob demanda (janela móvel) -----
-// worker: extrai CHUNK_SECS de áudio a partir de c.chunk_req (-ss antes do -i:
+// worker: extrai a janela de áudio a partir de c.chunk_req (-ss antes do -i:
 // seek de entrada, rápido mesmo fundo num vídeo de horas — fica pronto em ~1-2s)
 chunk_worker :: proc(c: ^Clip) {
 	base := c.chunk_req
 	out := c.aud_ck[c.chunk_slot]
 	cmd := []string{
 		"ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-		"-ss", fmt.tprintf("%.2f", base), "-t", fmt.tprintf("%.0f", CHUNK_SECS), "-i", c.path,
+		"-ss", fmt.tprintf("%.2f", base), "-t", fmt.tprintf("%.0f", c.chunk_secs), "-i", c.path,
 		"-vn", "-c:a", "pcm_s16le", out,
 	}
 	ap, _, _, ape := spawn(cmd)
 	if ape == nil {
 		tame_process(c, ap, false) // sensível a latência: o usuário está esperando o som
 		c.chunk_base = base     // antes do done: a main só lê depois do atomic
-		if audio_extract_wait(c, ap) do intrinsics.atomic_store(&c.chunk_ok, true)
+		if audio_extract_wait(c, ap, &c.chunk_cancel) do intrinsics.atomic_store(&c.chunk_ok, true)
 	}
 	intrinsics.atomic_store(&c.chunk_done, true)
 }
@@ -175,7 +175,10 @@ try_chunk_open :: proc(c: ^Clip, local: f32) -> bool {
 }
 
 // cobertura do chunk no bolso: a medida real quando já conhecida, senão a nominal
-chunk_cov_of :: proc(c: ^Clip) -> f32 { return c.chunk_meas ? c.chunk_cov : CHUNK_SECS }
+chunk_cov_of :: proc(c: ^Clip) -> f32 {
+	if c.chunk_meas do return c.chunk_cov
+	return c.chunk_secs > 0 ? c.chunk_secs : CHUNK_SECS
+}
 
 audio_window_end :: proc(c: ^Clip) -> f32 {
 	if !c.has_audio || c.music.stream.sampleRate == 0 do return c.music_base
@@ -203,15 +206,20 @@ audio_adopt_or_request :: proc(c: ^Clip, local: f32) -> bool {
 	if c.music_full || (!c.streaming && intrinsics.atomic_load(&c.parts_done) >= 1) do return false
 	if try_chunk_open(c, local) do return true
 	if audio_in_open_window(c, local) do return false
-	chunk_request(c, local)
+	chunk_request(c, local, urgent = true)
 	return false
 }
 
 // (main) pede um chunk cobrindo `local`. Ignora se já há um worker no ar (quando
 // ele terminar, se o playhead saiu da área, pede-se outro) ou se o chunk no bolso
 // já cobre. Chame try_part_open/try_chunk_open antes.
-chunk_request :: proc(c: ^Clip, local: f32) {
-	if c.chunk_busy do return
+chunk_request :: proc(c: ^Clip, local: f32, urgent := false) {
+	if c.chunk_busy {
+		if urgent && (local < c.chunk_req || local >= c.chunk_req + c.chunk_secs - 0.5) {
+			intrinsics.atomic_store(&c.chunk_cancel, true)
+		}
+		return
+	}
 	// já se descobriu (por um chunk que voltou vazio) que o áudio da fonte acaba antes daqui:
 	// pedir de novo só gastaria um ffmpeg por ciclo, para sempre, e o resultado seria o mesmo
 	// arquivo só-cabeçalho. O aud_end é reconhecidamente conservador (só marca o que foi
@@ -227,6 +235,8 @@ chunk_request :: proc(c: ^Clip, local: f32) {
 	// alternância cega por paridade caía no slot ativo quando um chunk extraído
 	// não era adotado (usuário adiantou de novo antes de ele ficar pronto).
 	c.chunk_slot = c.music_slot >= 0 ? c.music_slot ~ 1 : c.chunk_slot ~ 1
+	intrinsics.atomic_store(&c.chunk_cancel, false)
+	c.chunk_secs = urgent ? SEEK_AUDIO_SECS : CHUNK_SECS
 	c.chunk_req = clamp(local - 1, 0, c.dur) // margem de 1s antes do pedido
 	c.chunk_meas = false; c.chunk_cov = 0 // cobertura do chunk NOVO só é conhecida ao abrir
 	intrinsics.atomic_store(&c.chunk_done, false)
@@ -393,7 +403,7 @@ set_play_clip :: proc(si: int, local: f32) {
 		seek_pending = true
 		seek_pending_loc = clamp(local, 0, c.dur) // coords da FONTE (o playback compara nelas)
 	} else if c.has_audio {
-		chunk_request(c, local) // encomenda o áudio da região
+		chunk_request(c, local, urgent = true) // encomenda o áudio da região
 	}
 }
 

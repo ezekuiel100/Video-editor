@@ -760,6 +760,7 @@ update :: proc() {
 		// o vídeo tocando mantém st.playing = true, e esses frames TÊM de subir).
 		if scrub_can_adopt() && dc >= 0 && dc < nclips && !clips[dc].closed && scrub_done_sf == cframe(&clips[dc]) {
 			upload_tex(&clips[dc], rawptr(raw_data(scrub_buf)))
+			if p := clips[dc].player; p != nil do p.presented = false
 			clips[dc].tex_t = scrub_done_t // frame do scrub: vale pelo tempo PEDIDO (keyframe ≈ perto)
 			scrub_adopt_c = dc; scrub_adopt_at = time.tick_now()
 		} else if !scrub_can_adopt() && dc >= 0 {

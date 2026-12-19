@@ -400,3 +400,18 @@ adopt_nao_pede_chunk_na_cauda_do_head :: proc(t: ^testing.T) {
 	testing.expect(t, c.chunk_req == 11, "não extrai a cauda do head")
 	testing.expect(t, !c.chunk_busy)
 }
+
+@(test)
+chunk_urgent_seek :: proc(t: ^testing.T) {
+	c := Clip{chunk_busy = true, chunk_req = 120, chunk_secs = SEEK_AUDIO_SECS}
+	testing.expect(t, chunk_cov_of(&c) == SEEK_AUDIO_SECS)
+	chunk_request(&c, 121, urgent = true)
+	testing.expect(t, !intrinsics.atomic_load(&c.chunk_cancel))
+	chunk_request(&c, 651)
+	testing.expect(t, !intrinsics.atomic_load(&c.chunk_cancel))
+	chunk_request(&c, 651, urgent = true)
+	testing.expect(t, intrinsics.atomic_load(&c.chunk_cancel))
+	c.chunk_meas = true
+	c.chunk_cov = 12
+	testing.expect(t, chunk_cov_of(&c) == 12)
+}

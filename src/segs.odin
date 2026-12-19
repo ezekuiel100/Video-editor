@@ -2070,7 +2070,7 @@ seek_global :: proc(t: f32) {
 	src := seg_src(a)
 	// mesmo pausado, já garante o áudio da região: adota a parte pronta ou o chunk
 	// no bolso, senão encomenda um chunk — quando der play, o som está lá
-	if src.has_audio && !try_part_open(src, local) && !try_chunk_open(src, local) do chunk_request(src, local)
+	if src.has_audio && !try_part_open(src, local) && !try_chunk_open(src, local) do chunk_request(src, local, urgent = true)
 	// velocidade != 1 NÃO pode ser relógio: o som vem do WAV pré-renderizado (spv, tom
 	// preservado) e o laço de playback já força play_clip = -1 nesse caso. Adquirir aqui
 	// recarregava o OGG e dava Resume no tom ORIGINAL — um estalo a cada seek, pausado só
