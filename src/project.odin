@@ -388,7 +388,9 @@ load_project :: proc(path: string) -> bool {
 			n := len(toks) >= 2 ? (strconv.parse_int(toks[1]) or_else 0) : 0
 			if n < 0 || li + n > len(lines) { malformed = true; break }
 			for _ in 0 ..< n {
-				p := strings.trim_space(lines[li]); li += 1
+				p := lines[li]; li += 1
+				// Em #TXT, a última tabulação separa a fonte de um título que pode estar vazio.
+				if !strings.has_prefix(p, "#TXT\t") do p = strings.trim_space(p)
 				if p == "" { malformed = true; break }
 				append(&mpaths, strings.clone(p, context.temp_allocator))
 			}
