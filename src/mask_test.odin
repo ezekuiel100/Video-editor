@@ -83,7 +83,7 @@ mask_export_alone :: proc(t: ^testing.T) {
     for kind in 1 ..= 2 {
         segs[i].mask = {kind=kind,w=0.5,h=0.5}
         _, graph := t_build(t)
-        testing.expectf(t, strings.contains(graph,"alpha(X,Y)*"), "standalone mask kind=%d missing from export", kind)
+        testing.expectf(t, strings.contains(graph,"trim=end_frame=1,geq=lum="), "standalone mask kind=%d missing from export", kind)
     }
 }
 
@@ -94,8 +94,8 @@ mask_export_graph :: proc(t: ^testing.T) {
     segs[i].mask={kind=1,w=0.5,h=0.5}
     segs[i].rot=30
     _,graph := t_build(t)
-    testing.expect(t,strings.contains(graph,"geq=r='r(X,Y)'"),"production graph applies clip mask")
-    testing.expect(t,strings.contains(graph,"alpha(X,Y)*"),"mask preserves source alpha")
+    testing.expect(t,!strings.contains(graph,"geq=r="),"avoid per-frame RGB expressions")
+    testing.expect(t,strings.contains(graph,"blend=all_mode=multiply:repeatlast=1"),"mask preserves source alpha")
     testing.expect(t,strings.index(graph,"geq=") < strings.index(graph,"rotate="),"mask rotates with clip")
 }
 
@@ -104,11 +104,15 @@ mask_ffmpeg_alpha_pixels :: proc(t: ^testing.T) {
     // Actual ffmpeg output: shape, inversion, softness, offset, and existing alpha.
     for kind in 1 ..= 2 do for soft in ([]f32{0,0.5}) do for inverted in ([]bool{false,true}) {
         b := strings.builder_make(context.temp_allocator)
-        export_emit_clip_mask(&b,{kind=kind,x=0.1,w=0.5,h=0.5,feather=soft,invert=inverted})
+        export_emit_clip_mask(&b,{kind=kind,x=0.1,w=0.5,h=0.5,feather=soft,invert=inverted},0)
         clause := strings.to_string(b)
-        vf := fmt.tprintf("format=rgba,colorchannelmixer=aa=0.5%s,alphaextract",clause)
-        data,state,err := exec_capture([]string{"ffmpeg","-v","error","-f","lavfi","-i","color=white:s=100x100:d=0.04","-vf",vf,"-frames:v","1","-pix_fmt","gray","-f","rawvideo","pipe:1"})
-        if !testing.expectf(t,err==nil && state.exit_code==0 && len(data)==10000,"render mask kind=%d soft=%f invert=%v: %s",kind,soft,inverted,string(data[:min(200,len(data))])) do continue
+        vf := fmt.tprintf("format=rgba,colorchannelmixer=aa=0.5,fade=out:s=0:n=4:alpha=1,setpts=PTS+2/TB%s,alphaextract",clause)
+        data,state,err := exec_capture([]string{"ffmpeg","-v","error","-f","lavfi","-i","color=white:s=100x100:r=30:d=0.13","-vf",vf,"-fps_mode","passthrough","-pix_fmt","gray","-f","rawvideo","pipe:1"})
+        if !testing.expectf(t,err==nil && state.exit_code==0 && len(data)==40000,"render mask kind=%d soft=%f invert=%v: %s",kind,soft,inverted,string(data[:min(200,len(data))])) do continue
+        last := data[30000:]
+        visible, hidden := 50*100+60, 5*100+5
+        if inverted { visible, hidden = hidden, visible }
+        testing.expect(t,abs(int(last[visible])-32)<=1 && last[hidden]==0,"mask persists while source alpha changes")
         center := data[50*100+60]
         outside := data[5*100+5]
         testing.expectf(t,inverted ? center==0 && abs(int(outside)-128)<=1 : abs(int(center)-128)<=1 && outside==0,"center/outside alpha kind=%d soft=%f invert=%v",kind,soft,inverted)

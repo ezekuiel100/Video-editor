@@ -1775,7 +1775,7 @@ export_build_args :: proc(out: string, gpu: bool, dry := false) -> (args: [dynam
 			// rotação — a prévia faz o mesmo no shader, nas coords locais da região
 			export_emit_edit_px(&fb, edit_in_mode[i], edit_in_t0[i], edit_in_d[i], true, segW, segH)
 			export_emit_edit_px(&fb, edit_out_mode[i], edit_out_t0[i], edit_out_d[i], false, segW, segH)
-			export_emit_clip_mask(&fb, sg.mask)
+			export_emit_clip_mask(&fb, sg.mask, vc)
 			if sg.anim.curves[3].n==0 && abs(sg.rot) > 0.5 {
 				rad := sg.rot * math.PI/180
 				fmt.sbprintf(&fb, ",rotate=%.5f:c=none:ow=rotw(%.5f):oh=roth(%.5f)", rad, rad, rad)

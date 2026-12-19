@@ -34,7 +34,7 @@ mask_upload :: proc(shader: rl.Shader, mask: ClipMask) {
 
 // Keep source alpha (transparent PNG/chroma) and multiply by the mask.
 // st() avoids expanding the smoothstep polynomial into a huge expression.
-export_emit_clip_mask :: proc(b: ^strings.Builder, mask: ClipMask) {
+export_emit_clip_mask :: proc(b: ^strings.Builder, mask: ClipMask, tag: int) {
     m := mask_norm(mask)
     if m.kind == 0 do return
     qx := fmt.tprintf("abs((X/W-%.6f)*2/%.6f)", 0.5+m.x, m.w)
@@ -45,7 +45,11 @@ export_emit_clip_mask :: proc(b: ^strings.Builder, mask: ClipMask) {
         a = fmt.tprintf("(st(0,clip((%s-%.6f)/%.6f,0,1));1-ld(0)*ld(0)*(3-2*ld(0)))", d, 1-m.feather, m.feather)
     }
     if m.invert do a = fmt.tprintf("(1-(%s))", a)
-    fmt.sbprintf(b, ",format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*(%s)',format=rgba", a)
+    // Use the first frame's dimensions and timestamp for the static shape.
+    // Keep the source alpha live (cutout, chroma key, transparent media).
+    fmt.sbprintf(b, ",format=rgba,split[cmrgb%d][cmin%d];[cmin%d]alphaextract,split[cma%d][cmshape%d];", tag, tag, tag, tag, tag)
+    fmt.sbprintf(b, "[cmshape%d]trim=end_frame=1,geq=lum='255*(%s)'[cmm%d];", tag, a, tag)
+    fmt.sbprintf(b, "[cma%d][cmm%d]blend=all_mode=multiply:repeatlast=1[cmout%d];[cmrgb%d][cmout%d]alphamerge,format=rgba", tag, tag, tag, tag, tag)
 }
 
 inspector_mask :: proc(sg: ^Seg, x, y0, w: f32) -> f32 {
