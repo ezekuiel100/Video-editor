@@ -442,13 +442,7 @@ main :: proc() {
 		rl.SetWindowIcon(ico)
 		rl.UnloadImage(ico)
 	}
-	// buffer de música GRANDE (16384 frames ≈ 341ms): o decode de vídeo ao vivo é
-	// lido do pipe do ffmpeg NA MAIN THREAD (pipe ~64KB << frame 675KB, sem decode
-	// adiantado) — um frame ocasionalmente lento bloqueia a main por dezenas/centenas
-	// de ms, e nesse tempo o UpdateMusicStream não roda. Um buffer de 85ms (4096)
-	// estourava e estalava depois de 1-2min tocando (o vídeo seguia fluido porque o
-	// decode acompanha na média). 341ms absorve esses picos. O custo de rearme no
-	// seek é coberto pelo pré-enchimento em set_play_clip. Antes de LoadMusicStream.
+	// Reserva de 341 ms para absorver picos de trabalho da interface.
 	rl.SetAudioStreamBufferSizeDefault(16384)
 	rl.InitAudioDevice()
 	build_done_sound() // gera o "ding" de fim de exportação (precisa do audio device pronto)

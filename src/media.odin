@@ -79,14 +79,9 @@ STREAM_OVER   :: 45  // clipes acima disso decodificam ao vivo (streaming), não
 CACHE_BUDGET  :: 45  // teto de segundos (ponderado por fps) no cache RAM. Cortado de 180→45 ao
                      // subir o cache p/ 720p (4× bytes/frame): ~45s×30fps×2.76MB ≈ 3.7GB de teto,
                      // seguro nos 15.8GB da máquina. Clipes que não cabem viram streaming.
-// orçamento GLOBAL de leituras bloqueantes do pipe de vídeo POR FRAME de UI (main
-// thread): os limites de catch-up eram POR CLIPE (3 no clip_frame, 2 no dup_frame),
-// então 3+ trilhas streaming empilhadas em catch-up simultâneo somavam 9+ decodes
-// bloqueantes num único frame (>100ms: UI trava e o buffer de áudio esvazia). O teto
-// compartilhado reparte: quem não coube alcança nos frames seguintes. 6 = 2 clipes
-// em catch-up pleno; regime normal (30fps de vídeo em 60fps de UI) usa ~0.5/clipe.
+// Limite global de uploads por frame da interface.
 READ_BUDGET  :: 6
-READ_MS_MAX  :: f64(10) // teto de reads bloqueantes por chamada de clip_frame/dup_frame
+READ_MS_MAX  :: f64(10)
 g_read_budget: int // restante neste frame; reset no topo do update (só main thread)
 HEAD_SECS     :: f32(60) // áudio em 2 estágios: head de N segundos toca já, resto vem depois
 CHUNK_SECS    :: f32(300) // áudio sob demanda: seek além do coberto extrai um trecho deste tamanho ali (~1-2s; ~58MB)
@@ -200,6 +195,7 @@ scrub_moved:  time.Tick
 // cache decodifica direto da RAM (30fps), streaming pede 1 frame ao worker de scrub
 // (async, ~4-6fps — atrasa um pouco, mas estável). ---
 SegDup :: struct {
+	ring: ^Frame_Ring,
 	tex:   rl.Texture2D,
 	ok:    bool, // textura criada
 	tw, th: i32, // dims com que d.tex foi criada — dup_upload recria se a fonte/qualidade mudar
@@ -358,6 +354,7 @@ Clip :: struct {
 	thr:     ^thread.Thread,
 	// --- modo streaming (clipes longos): decode de vídeo ao vivo ---
 	fbuf:      []u8, // um frame
+	live_ring: ^Frame_Ring,
 	live_ps:   os.Process,
 	live_r:    ^os.File,
 	live_on:   bool,
@@ -368,7 +365,7 @@ Clip :: struct {
 	live_fps:  f32, // taxa de SAÍDA do decoder atual (-r). 0 = DEC_FPS. A speed!=1
 	                // baixa isto (2x → 15fps) p/ a main ler a MESMA qtde de frames/s
 	                // de parede que em 1x — senão o pipe a 30fps de fonte exigia o
-	                // dobro de reads bloqueantes e o atraso >1.5s virava respawn em
+	                // dobro de quadros por segundo e o atraso >1.5s virava respawn em
 	                // loop (UI travada / vídeo congelado só de assistir em 2x).
 	tex_t:     f32, // tempo (s, na fonte) do frame ATUALMENTE em c.tex — o draw usa p/
 	                // saber se o frame mostrado está longe do alvo (scrub/seek em voo)
@@ -1210,7 +1207,7 @@ image_decode :: proc(c: ^Clip) -> bool {
 import_stream_setup :: proc(c: ^Clip) {
 	c.dw = stream_dw(); c.dh = stream_dh() // qualidade atual (Alta/Baixa); dims de decode do clipe
 	c.fbuf = make([]u8, STREAM_FBYTES_MAX) // max (720p): trocar de qualidade não realoca
-	stream_seek(c, 0, false) // lê o 1º frame para fbuf (sem GL)
+	stream_seek(c, 0) // lê o 1º frame para fbuf (sem GL)
 	// e fecha o decoder: parado no pipe ele segura ~200MB de RAM (+ sessão NVDEC) por mídia
 	// à toa — medido: 12 vídeos importados = 2.3GB em decoders esperando um play do início.
 	// O 1º play (ou qualquer seek) respawna pelo caminho normal do clip_frame (~300ms).
@@ -1976,6 +1973,7 @@ dup_live_stop :: proc(d: ^SegDup) {
 	if d.lon {
 		_ = os.process_kill(d.lps)
 		_, _ = os.process_wait(d.lps)
+		frame_ring_close(&d.ring)
 		os.close(d.lr)
 		d.lon = false
 	}
@@ -2023,16 +2021,9 @@ dup_request :: proc(si: int, l: f32) {
 dup_read :: proc(si: int) -> bool {
 	d := &seg_dup[si]
 	sf := cframe(seg_src(si)) // resolução da fonte (dup_rd_buf é max-sized)
-	ready, dead := pipe_ready(d.lr)
-	if !dead && !ready do return false // main: pipe vazio, não bloqueia
-	total := 0
-	for total < sf {
-		audio_pump() // leitura bloqueante do pipe: mantém o áudio alimentado
-		n, e := os.read(d.lr, dup_rd_buf[total:sf])
-		if n > 0 do total += n
-		if n == 0 || e != nil do break
-	}
-	if total < sf { // fim do vídeo: registra e congela (não respawna em loop)
+	total := frame_ring_take(d.ring, dup_rd_buf[:sf])
+	if total < 0 do return false
+	if total < sf {
 		end := dup_now(d)
 		if d.leof <= 0 || end < d.leof do d.leof = max(end, 0.001)
 		dup_live_stop(d)
@@ -2097,9 +2088,6 @@ dup_frame :: proc(si: int, local: f32) {
 		dup_request(si, l)
 		return
 	}
-	// alcança no máx 2 frames por chamada (a main já lê o pipe do clipe dono;
-	// ler demais aqui esvaziaria o buffer de áudio). Também debita do orçamento
-	// global — vista dup em catch-up soma ao custo das trilhas empilhadas.
 	guard := 0
 	t0 := time.tick_now()
 	for dup_now(d) < l && guard < 2 && g_read_budget > 0 {
@@ -2130,6 +2118,7 @@ dup_poll :: proc() {
 				d := &seg_dup[si]
 				dup_live_stop(d) // por segurança (não deveria haver um vivo)
 				d.lps = dup_sp_ps; d.lr = dup_sp_r; d.lon = true
+				d.ring = frame_ring_start(d.lr, cframe(seg_src(si)))
 				d.lbase = dup_req_t; d.lframe = 1
 				d.lfps = dup_req_fps
 				dup_upload(si, rawptr(raw_data(dup_buf)))
@@ -2166,14 +2155,14 @@ stream_stop :: proc(c: ^Clip) {
 	if c.live_on {
 		_ = os.process_kill(c.live_ps)
 		_, _ = os.process_wait(c.live_ps)
+		frame_ring_close(&c.live_ring)
 		os.close(c.live_r)
 		c.live_on = false
 	}
 }
 
 // (re)inicia o ffmpeg do clipe streaming a partir de `sec`.
-// upload=false (thread de fundo, sem GL); upload=true (main thread, sobe a textura)
-stream_seek :: proc(c: ^Clip, sec: f32, upload: bool) {
+stream_seek :: proc(c: ^Clip, sec: f32) {
 	stream_stop(c)
 	dbg_t := time.tick_now()
 	force_sw := false // retry por software SEM marcar no_hw ainda (pode ser só EOF)
@@ -2206,14 +2195,13 @@ stream_seek :: proc(c: ^Clip, sec: f32, upload: bool) {
 		c.live_ps = p; c.live_r = r; c.live_on = true
 		c.live_hw = hw != "" // rodando por hardware: um "EOF" no meio pode ser recusa do NVDEC
 		c.live_base = sec; c.live_frame = 0
-		if stream_read_raw(c, upload) { // upload=true <=> main thread: pode bombear o áudio
+		if stream_read_raw(c) {
 			// o software entregou frame onde o NVDEC não: recusa de verdade (não
 			// era fim do vídeo) — só agora desliga a GPU p/ este clipe
 			if force_sw do hw_reject(c)
 			else if hw != "" do c.no_hw = false // hardware entregando de novo: cura a marca
-			if upload { upload_tex(c, rawptr(raw_data(c.fbuf))); c.tex_t = live_now(c) }
 			dbg("RESPAWN", "clip='%s' base=%.1fs %s dur=%.0fms OK (%s)", c.name, sec, hw != "" ? "HW" : "SW",
-				time.duration_milliseconds(time.tick_diff(dbg_t, time.tick_now())), upload ? "main" : "worker")
+				time.duration_milliseconds(time.tick_diff(dbg_t, time.tick_now())), "worker")
 			return
 		}
 		dbg("RESPAWN", "clip='%s' base=%.1fs %s -> 0 frames (EOF real, ou recusa NVDEC no 1o frame)", c.name, sec, hw != "" ? "HW" : "SW")
@@ -2226,7 +2214,8 @@ stream_seek :: proc(c: ^Clip, sec: f32, upload: bool) {
 // ----- respawn assíncrono do decoder ao vivo -----
 // worker: troca o decoder (mata + spawna + lê o 1º frame p/ fbuf, sem GL)
 rsp_worker :: proc(c: ^Clip) {
-	stream_seek(c, c.rsp_t, false)
+	stream_seek(c, c.rsp_t)
+	if c.live_on do c.live_ring = frame_ring_start(c.live_r, cframe(c))
 	intrinsics.atomic_store(&c.rsp_done, true)
 	// rsp_busy é limpo pela MAIN ao adotar — até lá ela não toca no live stream
 }
@@ -2378,6 +2367,7 @@ pre_adopt :: proc(c: ^Clip, l: f32) -> bool {
 	}
 	stream_stop(c)
 	c.live_ps = c.pre_ps; c.live_r = c.pre_r; c.live_on = true
+	c.live_ring = frame_ring_start(c.live_r, c.pre_sf)
 	c.live_hw = c.pre_hw; c.live_fps = c.pre_fps
 	c.live_base = c.pre_t; c.live_frame = 1 // o 1º frame já foi lido pelo worker
 	c.pre_on = false
@@ -2423,25 +2413,6 @@ prefetch_next_cut :: proc() {
 	if c.has_audio && !c.music_full && !audio_clock_ok(c, nl) do chunk_request(c, nl)
 }
 
-// re-alimenta o buffer do áudio ativo no MEIO de operações bloqueantes da main
-// thread (respawn do decoder ao vivo, leitura de frame): sem isso o stream
-// esvazia durante um seek/salto e o som engasga. SÓ main thread (raylib audio).
-audio_pump :: proc() {
-	if play_clip >= 0 && seg_src(play_clip).has_audio do rl.UpdateMusicStream(seg_src(play_clip).music)
-}
-
-// tem ALGUM byte no pipe, sem bloquear? O buffer padrão do pipe no Windows é
-// ~64KB — um frame 720p rgb24 tem ~2.8MB. Exigir o quadro INTEIRO no Peek
-// nunca passava (ffmpeg trava no write nos 64KB, a main nunca lia) = poucos
-// frames / vídeo aos solavancos. Qualquer dado basta: o resto chega no read
-// conforme drenamos. 0 = tenta no próximo frame; Peek falhou = pipe morto.
-pipe_ready :: proc(f: ^os.File) -> (ok: bool, dead: bool) {
-	if f == nil do return false, true
-	avail: u32
-	if !win.PeekNamedPipe(win.HANDLE(os.fd(f)), nil, 0, nil, &avail, nil) do return false, true
-	return avail > 0, false
-}
-
 // verde de concealment do NVDEC: faixa G dominante (R/B baixos).
 // Vertical 9:16 em 1280x720 só 31% da área é conteúdo (resto é barra preta),
 // então o verde nunca chega a 50% do frame todo.
@@ -2457,21 +2428,16 @@ frame_is_green :: proc(buf: []u8) -> bool {
 	return sampled > 0 && green*5 > sampled
 }
 
-// lê um frame do decoder ao vivo para fbuf (sem GL). pump=true (só main thread)
-// só entra no read se o pipe já tem dados — senão devolve false e o stream segue.
-stream_read_raw :: proc(c: ^Clip, pump := false) -> bool {
+// Apenas a abertura do decoder em segundo plano espera o primeiro quadro.
+stream_read_raw :: proc(c: ^Clip, playback := false) -> bool {
 	if !c.live_on do return false
-	sf := cframe(c) // bytes de 1 frame na resolução ATUAL do clipe (fbuf é max-sized)
-	if pump { // main: não espera um pipe vazio (ffmpeg/NVDEC parado)
-		ready, dead := pipe_ready(c.live_r)
-		if !dead && !ready do return false
-	}
-	total := 0
-	for total < sf {
-		if pump do audio_pump()
-		n, e := os.read(c.live_r, c.fbuf[total:sf])
-		if n > 0 do total += n
-		if n == 0 || e != nil do break
+	sf := cframe(c)
+	total: int
+	if playback {
+		total = frame_ring_take(c.live_ring, c.fbuf[:sf])
+		if total < 0 do return false
+	} else {
+		total = frame_read_full(c.live_r, c.fbuf[:sf])
 	}
 	if total < sf { // o stream acabou: fim REAL do vídeo, OU o NVDEC desistiu no meio
 		end := live_now(c)
@@ -2665,11 +2631,6 @@ clip_frame :: proc(c: ^Clip, local: f32) {
 		stream_seek_async(c, l)
 		return
 	}
-	// alcança no máx 3 frames por chamada: cada stream_read bloqueia no pipe do
-	// ffmpeg; ler muitos de uma vez (após um respawn o vídeo fica ~0.3s atrás)
-	// segurava a main e esvaziava o áudio. Com 3, o vídeo alcança em poucos frames
-	// de UI sem travar — a 60fps sobra folga sobre os 30fps do vídeo. O orçamento
-	// GLOBAL (g_read_budget) reparte entre os clipes quando há vários empilhados.
 	guard := 0
 	t0 := time.tick_now()
 	for live_now(c) < l && guard < 3 && g_read_budget > 0 {

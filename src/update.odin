@@ -51,7 +51,7 @@ update :: proc() {
 	// de lugar "do nada". Limita a ~2 frames: o relógio de áudio re-sincroniza no frame
 	// seguinte, então o único custo é uma micro-perda de sync que ele mesmo corrige.
 	if dt > 0.1 do dt = 0.1
-	g_read_budget = READ_BUDGET // renova o orçamento de decode bloqueante deste frame
+	g_read_budget = READ_BUDGET // renova o orçamento de uploads deste frame
 	m := rl.GetMousePosition()
 	released := rl.IsMouseButtonReleased(.LEFT)
 	was_ph := st.drag == .Playhead
