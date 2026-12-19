@@ -341,6 +341,22 @@ graph_audio_e_video_no_mesmo_trecho :: proc(t: ^testing.T) {
 			"segmento %d: vídeo em %.3f..%.3f mas áudio em %.3f..%.3f", k, va, vb, aa, ab)
 	}
 }
+
+@(test)
+graph_volume_zero_preserva_silencio :: proc(t: ^testing.T) {
+	t_export_reset()
+	defer export_fmt = .MP4
+	si := add_seg(0, 0, 0, 5)
+	segs[si].vol = 0
+	add_seg(1, 5, 0, 5)
+	for format in ExportFmt {
+		export_fmt = format
+		_, g := t_build(t)
+		testing.expectf(t, strings.contains(g, "volume=0.000,adelay=0:all=1"), "%v deve manter o primeiro clipe em silêncio", format)
+		testing.expectf(t, strings.contains(g, "volume=1.000,adelay=5000:all=1"), "%v deve manter o volume padrão do segundo clipe", format)
+	}
+}
+
 @(test)
 graph_mesma_fonte_soma_cada_segmento :: proc(t: ^testing.T) {
 	for offset in ([]f32{0, 0.02, 20}) {

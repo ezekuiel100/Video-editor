@@ -1862,7 +1862,7 @@ export_build_args :: proc(out: string, gpu: bool, dry := false) -> (args: [dynam
 		// não depende da extração para nada.
 		if !c.src_audio || segs[i].muted || track_muted[segs[i].track] do continue
 		sg := segs[i]
-		vv := sg.vol <= 0 ? 1 : sg.vol
+		vv := max(0, sg.vol) // 0% é silêncio, como em seg_gain na prévia.
 		sp := sg.speed <= 0 ? 1 : sg.speed
 		sep := strings.builder_len(fb) > 0 ? ";" : "" // MP3: sem grafo de vídeo, a 1ª cadeia não leva ";"
 		// atrim em tempo ABSOLUTO da fonte (o movie preserva os timestamps, então o seek
