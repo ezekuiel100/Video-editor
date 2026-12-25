@@ -444,7 +444,7 @@ screenshot_load_frame :: proc(c: ^Clip, t: f32) -> rl.Image {
     return rl.LoadImageFromMemory(".png", raw_data(data), i32(len(data)))
 }
 
-// Mesmo compositor da pr?via, com texturas originais na resolu??o do projeto.
+// Mesmo compositor da prévia, com texturas originais na resolução do projeto.
 take_screenshot :: proc(out: string) {
 	// prévia de origem (duplo-clique no bin): não há edição aplicada, então vale mais a
 	// resolução CHEIA da fonte — segue pelo ffmpeg.

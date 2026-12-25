@@ -966,8 +966,13 @@ draw :: proc() {
 	} else {
 		txt_edit = false
 		tf_text.drag = false
-		draw_subbar(topbar_h + toolbar_h, bin_w, subbar_h)
-		draw_media_panel(rl.Rectangle{ 0, content_top, bin_w, tl_top - content_top })
+		// a busca filtra o bin: só existe na aba Mídia; nas outras o painel ocupa essa faixa
+		panel_top := topbar_h + toolbar_h
+		if st.active_tab == 0 {
+			draw_subbar(panel_top, bin_w, subbar_h)
+			panel_top = content_top
+		} else do search_focus = false
+		draw_media_panel(rl.Rectangle{ 0, panel_top, bin_w, tl_top - panel_top })
 	}
 	pv_top := pv_tall ? topbar_h : topbar_h + toolbar_h
 	pv_bot := pv_tall ? sh : tl_top
@@ -2096,8 +2101,8 @@ draw_color_panel :: proc(r: rl.Rectangle) {
 	left := wide ? cw * 0.34 : cw
 	ax := wide ? x + left + gap : x
 	aw := x + cw - ax
-	// As ilustra??es usam a mesma paisagem em quatro paletas.
-	names := [4]cstring{"Normal", "P&B", "S?pia", "Inverter"}
+	// As ilustrações usam a mesma paisagem em quatro paletas.
+	names := [4]cstring{"Normal", "P&B", "Sépia", "Inverter"}
 	palettes := [4][4]rl.Color{
 		{{109,179,207,255},{255,222,155,255},{61,119,139,255},{28,65,86,255}},
 		{{173,173,173,255},{225,225,225,255},{107,107,107,255},{59,59,59,255}},
@@ -2148,14 +2153,14 @@ draw_color_panel :: proc(r: rl.Rectangle) {
 	controls := []struct { label: cstring, id: int, value: ^f32, offset: f32, percent: bool }{
 		{"Brilho",30,&sg.fx_bright,0,false},
 		{"Contraste",31,&sg.fx_contrast,1,true},
-		{"Satura??o",32,&sg.fx_satur,1,true},
+		{"Saturação",32,&sg.fx_satur,1,true},
 		{"Temperatura",34,&sg.fx_temp,0,false},
 		{"Vinheta",33,&sg.fx_vignette,0,true},
 	}
 	for c, k in controls {
 		cy := ay + 30 + (f32(k)+0.5)*step
 		lo: f32 = c.id == 33 ? 0 : -1
-		sx := ax + txt_w("Temperatura", FS_MD) + 18
+		sx := ax + 24 + txt_w("Temperatura", FS_MD) + 18 // 24 = recuo do rótulo (losango de keyframe)
 		vx := ax + aw - 54
 		val := c.value^
         if k < 3 {

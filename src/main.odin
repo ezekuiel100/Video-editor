@@ -81,6 +81,10 @@ tf_thr:  ^thread.Thread
 // fragment shader SDF: usa a distância (canal alpha) + derivada da tela p/ um alpha
 // anti-serrilhado independente da escala → texto sempre nítido, sem borrar no downscale
 ui_sdf_shader: rl.Shader
+// Piso de `w` no texto da UI: numa haste fina centrada ENTRE dois pixels os dois lados têm a
+// mesma distância, fwidth(d) zera e a haste some (o "i" virava só o pingo). O piso vem da
+// escala real do atlas: 64/255 = variação da distância por texel no SDF do raylib.
+// (comentário fora do GLSL de propósito: há driver que rejeita não-ASCII no fonte do shader)
 SDF_BODY :: `
 in vec2 fragTexCoord; in vec4 fragColor;
 uniform sampler2D texture0; uniform vec4 colDiffuse;
@@ -89,7 +93,8 @@ void main() {
     float d = texture(texture0, fragTexCoord).a - 0.5;
     float w = fwidth(d);
 #ifdef UI_TEXT
-    w = max(w, 0.001);
+    vec2 texels = fwidth(fragTexCoord) * vec2(textureSize(texture0, 0));
+    w = max(w, clamp(0.5*(64.0/255.0)*max(texels.x, texels.y), 0.001, 0.35));
     float a = smoothstep(-0.78*w, 0.78*w, d + 0.09*w);
 #else
     float a = smoothstep(-w, w, d);
