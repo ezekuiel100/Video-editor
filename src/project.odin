@@ -584,7 +584,8 @@ load_project :: proc(path: string) -> bool {
 	// arquivo corrompido/editado à mão não pode deixar a UI inutilizável — fora da faixa, cai
 	// no padrão. Ausente (projeto antigo) mantém o que já estava.
 	if ltl > 0.05 && ltl < 0.95 do tl_frac = ltl
-	if lmd > 0.05 && lmd < 0.95 do md_frac = lmd
+	// igual ao padrão antigo = a divisória nunca foi arrastada: acompanha o padrão atual
+	if lmd > 0.05 && lmd < 0.95 do md_frac = abs(lmd - MD_FRAC_OLD) < 0.00005 ? MD_FRAC_DEF : lmd
 	pv_tall = ltall
 	if lpv > 0.05 && lpv < 0.95 do pv_frac = lpv
 	stream_hi = lpq // qualidade da prévia (set_stream_quality não serve aqui: nada foi importado ainda)

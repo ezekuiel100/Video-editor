@@ -839,7 +839,6 @@ prof_hud :: proc() {
 }
 
 // ---------- player em coluna ----------
-INSP_DOCK_W :: f32(300) // inspetor na esquerda (mesma largura do fixo no player)
 PV_LEFT_MIN :: f32(600) // bin com ~2 colunas ao lado do inspetor; timeline com régua útil
 PV_COL_MIN  :: f32(420) // = PV_MIN do draw: largura mínima do player
 PV_COL_FIT  :: f32(600) // abaixo disso o transporte esconde proporção/qualidade (ver `tight` no draw_preview)
@@ -952,8 +951,10 @@ draw :: proc() {
 	bin_w := media_w
 	insp_dock: rl.Rectangle
 	if pv_tall {
-		bin_w = media_w - INSP_DOCK_W
-		insp_dock = { bin_w, topbar_h + toolbar_h, INSP_DOCK_W, tl_top - (topbar_h + toolbar_h) }
+		// mesma largura do inspetor fixo, cedendo primeiro p/ o bin não perder as ~2 colunas
+		dock_w := clamp(media_w - (PV_LEFT_MIN - INSP_W_MIN), INSP_W_MIN, inspector_w())
+		bin_w = media_w - dock_w
+		insp_dock = { bin_w, topbar_h + toolbar_h, dock_w, tl_top - (topbar_h + toolbar_h) }
 	}
 
 	draw_topbar(sw, topbar_h)
@@ -2279,6 +2280,8 @@ draw_split_panel :: proc(r: rl.Rectangle) {
 bin_marks_count :: proc() -> int { n := 0; for k in 0 ..< nclips do if bin_marked[k] do n += 1; return n }
 bin_clear_marks :: proc() { for k in 0 ..< MAX_CLIPS do bin_marked[k] = false }
 
+bin_scroll: f32 // rolagem vertical do bin (px)
+
 draw_media_panel :: proc(r: rl.Rectangle) {
 	bin_import_hot = false
 	rl.DrawRectangleRec(r, PANEL)
@@ -2317,12 +2320,31 @@ draw_media_panel :: proc(r: rl.Rectangle) {
 		return
 	}
 
-	tw: f32 = 132
-	th: f32 = 74
+	// a miniatura cresce com o painel (mínimo 132..180px) e estica até as colunas preencherem a
+	// largura, em vez de deixar uma sobra à direita
 	gap: f32 = 12
+	tw := clamp(r.width * 0.18, 132, 180)
 	cols := max(1, int((r.width - gap) / (tw + gap)))
+	tw = math.floor((r.width - gap) / f32(cols) - gap)
+	th := math.round(tw * 9 / 16)
 	x0 := r.x + gap
 	slot := 0
+
+	// rolagem: sem ela as fileiras que não cabem ficavam atrás da timeline, inacessíveis
+	rows := (nmatch + cols - 1) / cols
+	content_h := gap + f32(rows) * (th + 28)
+	bin_scroll_max := max(f32(0), content_h - r.height)
+	if hovered(r) && st.drag == .None && !bin_marquee do bin_scroll -= rl.GetMouseWheelMove() * 40
+	bin_scroll = clamp(bin_scroll, 0, bin_scroll_max)
+	// cartão parcialmente fora do painel não recebe hover/clique na parte escondida
+	color_input_blocked = !hovered(r)
+	defer color_input_blocked = false
+	rl.BeginScissorMode(i32(r.x), i32(r.y), i32(r.width), i32(max(r.height, 0)))
+	defer rl.EndScissorMode()
+	if bin_scroll_max > 0 {
+		h := r.height * r.height / content_h
+		rl.DrawRectangleRounded({ r.x + r.width - 7, r.y + bin_scroll * r.height / content_h, 3, h }, 1, 4, GRIP)
+	}
 
 	// seleção por retângulo: calcula a área e, no modo SUBSTITUIR, recomeça a cada frame
 	// (encolher o retângulo desmarca de novo). No modo SOMAR (Ctrl/Shift) só acrescenta.
@@ -2344,7 +2366,8 @@ draw_media_panel :: proc(r: rl.Rectangle) {
 		row := slot / cols
 		slot += 1
 		tx := x0 + f32(col) * (tw + gap)
-		ty := r.y + gap + f32(row) * (th + 28)
+		ty := r.y + gap + f32(row) * (th + 28) - bin_scroll
+		if ty + th + 28 < r.y || ty > r.y + r.height do continue
 		box := rl.Rectangle{ tx, ty, tw, th }
 		rl.DrawRectangleRec({box.x-1, box.y-1, box.width+2, box.height+2}, PANEL2)
 
@@ -2383,7 +2406,10 @@ draw_media_panel :: proc(r: rl.Rectangle) {
 		hot := i == view_src()
 		border := sel ? rl.WHITE : (hot ? ACCENT : (hovered(box) ? GRIP : alpha(LINE, 120)))
 		rl.DrawRectangleLinesEx(box, (sel || hot) ? 2 : 1, border)
-		if c.name_el == nil do c.name_el = strings.clone_to_cstring(string(elide(c.name, FS_XS, tw)))
+		if c.name_el == nil || c.name_el_w != tw {
+			delete(c.name_el)
+			c.name_el = strings.clone_to_cstring(string(elide(c.name, FS_XS, tw))); c.name_el_w = tw
+		}
 		txt(c.name_el, tx, ty + th + 4, FS_XS, sel ? TEXT : MUTED)
 
 		// --- badge do canto inferior direito (estilo NLE) ---

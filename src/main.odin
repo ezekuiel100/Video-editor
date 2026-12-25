@@ -322,7 +322,8 @@ TL_FRAC_DEF :: f32(0.34)      // fração padrão da altura da janela ocupada pe
 tl_frac: f32 = TL_FRAC_DEF    // fração ATUAL (persistida na sessão; arrastar a divisória muda)
 tl_split_drag: bool           // arrastando a divisória
 // --- divisória VERTICAL entre o bin e o player: arrastável na horizontal (alarga o player) ---
-MD_FRAC_DEF :: f32(0.47)      // fração padrão da largura da janela ocupada pelo bin
+MD_FRAC_DEF :: f32(0.35)      // fração padrão da largura da janela ocupada pelo bin
+MD_FRAC_OLD :: f32(0.47)      // padrão anterior: todo .ovp grava a fração, mesmo sem ajuste do usuário
 md_frac: f32 = MD_FRAC_DEF
 md_split_drag: bool
 // --- player em COLUNA: ocupa a altura toda à direita (bin + timeline ficam à esquerda) ---

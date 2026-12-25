@@ -27,6 +27,8 @@ insp_afade_open: bool = true
 insp_speed_open: bool = true
 
 // geometria das linhas "rótulo · slider · valor"
+INSP_W_MIN   :: f32(300)
+INSP_W_MAX   :: f32(360)
 INSP_PAD     :: f32(16) // margem lateral do conteúdo (simétrica; a barra de rolagem cabe nela)
 INSP_LABEL_W :: f32(80)
 INSP_FIELD_W :: f32(72)
@@ -40,13 +42,20 @@ inspector_clear_focus :: proc() {
 	tf_text.drag = false
 }
 
+// Largura do inspetor fixo: 300 até janelas de 1600px, crescendo a 360 em 1920+ — o ganho vai
+// todo p/ os sliders, que em 300 ficam com ~60px e são difíceis de ajustar fino.
+inspector_w :: proc() -> f32 {
+	return clamp(f32(rl.GetScreenWidth()) * 0.1875, INSP_W_MIN, INSP_W_MAX)
+}
+
 // Reserva espaço ANTES de calcular o canvas: os transforms continuam relativos
 // ao quadro real. Em janela estreita o modo flutuante preserva o transporte.
 // `dock` (player em coluna): o inspetor sai do player e ocupa esse retângulo na esquerda.
 inspector_layout :: proc(area: rl.Rectangle, dock := rl.Rectangle{}) -> rl.Rectangle {
 	g_insp_card = {}
 	insp_video_inset = 0
-	floating := area.width < 860
+	iw := inspector_w()
+	floating := area.width < iw + PV_COL_FIT // ao lado do inspetor o transporte ainda cabe inteiro
 	// Sem cabeçalho: vídeo e inspetor aproveitam toda a altura disponível.
 	preview := area
 	if fullscreen_preview || (floating && crop_mode && dock.width <= 0) {
@@ -60,8 +69,8 @@ inspector_layout :: proc(area: rl.Rectangle, dock := rl.Rectangle{}) -> rl.Recta
 		// O transporte segue com a largura toda; só o canvas encolhe para não ficar atrás do cartão.
 		insp_video_inset = 308
 	} else {
-		g_insp_card = { preview.x + preview.width - 300, preview.y, 300, preview.height } // até a calha da timeline
-		preview.width -= 300
+		g_insp_card = { preview.x + preview.width - iw, preview.y, iw, preview.height } // até a calha da timeline
+		preview.width -= iw
 	}
 	return preview
 }

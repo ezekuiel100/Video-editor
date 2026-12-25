@@ -243,6 +243,7 @@ Clip :: struct {
 	path:   string, // caminho (heap, dono)
 	name:   string, // basename (heap, dono)
 	name_el: cstring, // nome truncado p/ o bin, cacheado (heap, dono) — elide re-mede a fonte glifo a glifo, caro p/ rodar todo frame
+	name_el_w: f32,   // largura p/ a qual name_el foi truncado (a miniatura muda com o painel)
 	vcodec: string, // codec do vídeo via ffprobe (heap, dono) — escolhe o decoder NVDEC
 	no_hw:  bool,   // NVDEC recusou este clipe (perfil/sessões): decodifica por software.
 	                // NÃO é permanente: recusa por PRESSÃO de sessões é transitória —
