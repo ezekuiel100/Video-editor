@@ -1929,7 +1929,8 @@ draw_effects_panel :: proc(r: rl.Rectangle) {
 	tw: f32 = 104; th: f32 = 66; gap: f32 = 12; lblh: f32 = 22
 	cols := max(1, int((r.width - gap) / (tw + gap)))
 	rows := (len(fx_lib) + cols - 1) / cols
-	content_h := f32(rows) * (th + gap + lblh)
+	pad: f32 = 4 // folga no topo: a borda (e o realce) do 1º cartão era cortada pelo scissor
+	content_h := pad + f32(rows) * (th + gap + lblh)
 	area := rl.Rectangle{ r.x, r.y + 76, r.width, max(40, r.height - 76) }
 	maxs := max(f32(0), content_h - area.height + 8)
 	if hovered(area) && st.drag == .None {
@@ -1937,7 +1938,7 @@ draw_effects_panel :: proc(r: rl.Rectangle) {
 	} else {
 		fx_panel_scroll = clamp(fx_panel_scroll, 0, maxs)
 	}
-	x0 := r.x + gap; y0 := area.y - fx_panel_scroll
+	x0 := r.x + gap; y0 := area.y + pad - fx_panel_scroll
 	rl.BeginScissorMode(i32(area.x), i32(area.y), i32(area.width), i32(area.height))
 	for it, idx in fx_lib {
 		col := idx % cols; row := idx / cols
@@ -2207,7 +2208,8 @@ draw_transitions_panel :: proc(r: rl.Rectangle) {
 	tw: f32 = 118; th: f32 = 64; gap: f32 = 10; lblh: f32 = 22
 	cols := max(1, int((r.width - gap) / (tw + gap)))
 	rows := (len(items) + cols - 1) / cols
-	content_h := f32(rows) * (th + gap + lblh)
+	pad: f32 = 4 // folga no topo: a borda (e o realce) do 1º cartão era cortada pelo scissor
+	content_h := pad + f32(rows) * (th + gap + lblh)
 	area := rl.Rectangle{ r.x, r.y + 56, r.width, max(40, r.height - 56 - 32) }
 	maxs := max(f32(0), content_h - area.height + 8)
 	if hovered(area) && st.drag == .None {
@@ -2215,7 +2217,7 @@ draw_transitions_panel :: proc(r: rl.Rectangle) {
 	} else {
 		trans_panel_scroll = clamp(trans_panel_scroll, 0, maxs)
 	}
-	x0 := r.x + gap; y0 := area.y - trans_panel_scroll
+	x0 := r.x + gap; y0 := area.y + pad - trans_panel_scroll
 	rl.BeginScissorMode(i32(area.x), i32(area.y), i32(area.width), i32(area.height))
 	for it, idx in items {
 		col := idx % cols; row := idx / cols
@@ -2503,13 +2505,20 @@ dur_short :: proc(sec: f32) -> cstring {
 // ---------- preview + transporte ----------
 // slider horizontal simples p/ o inspector. `id` distingue qual está sendo arrastado
 // (imediato-mode não tem foco). Retorna true no frame em que o valor muda.
+// Valor COM SINAL (lo < 0 < hi: posição, rotação, brilho) preenche a partir do ZERO — neutro
+// = barra vazia, e o lado mostra o sentido do ajuste. Quantidade (opacidade, volume, escala)
+// preenche da esquerda. `baseline` só marca o valor padrão com um tracinho.
 ui_slider :: proc(id: int, r: rl.Rectangle, val: ^f32, lo, hi: f32, baseline: f32 = -1e30) -> bool {
 	cy := r.y + r.height/2
 	// trilho com contraste visível sobre o PANEL; knob com anel escuro p/ destacar do preenchimento
 	rl.DrawRectangleRounded({r.x, cy - 2, r.width, 4}, 1, 4, LINE)
 	frac := clamp((val^ - lo) / (hi - lo), 0, 1)
 	kx := r.x + frac * r.width
-	if kx > r.x + 1 do rl.DrawRectangleRounded({r.x, cy - 2, kx - r.x, 4}, 1, 4, ACCENT)
+	signed := lo < 0 && hi > 0
+	baseline := baseline
+	if signed && baseline < lo do baseline = 0 // sem padrão informado: marca o zero
+	ox := signed ? r.x - lo/(hi - lo)*r.width : r.x
+	if abs(kx - ox) > 1 do rl.DrawRectangleRounded({min(ox, kx), cy - 2, abs(kx - ox), 4}, 1, 4, ACCENT)
 	hot := ui_slider_active == id || hovered(r)
 	if baseline >= lo && baseline <= hi && hi > lo {
 		ref_x := r.x + (baseline - lo) / (hi - lo) * r.width
